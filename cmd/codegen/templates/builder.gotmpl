@@ -39,7 +39,7 @@ import (
     {{- /* executable flags, that aren't related to the main functionality of yt-dlp, e.g. --version */}}
     {{ template "builder-help" $option }}
     func (c *Command) {{ $option.Name | to_camel }}(ctx context.Context, {{ template "builder-meta-args" $option }}) (*Result, error) {
-        return c.runWithResult(ctx, c.BuildCommand(ctx,
+        return c.runWithResult(ctx, c.BuildCommandRaw(ctx,
             {{- $option.Flag | quote }},
             {{- if and (ne $option.Type "bool") (gt $option.NArgs 0) }}
                 {{- range $index, $arg := $option.ArgNames -}}

@@ -220,10 +220,40 @@ func toMap(env []string) map[string]string {
 	return r
 }
 
-// BuildCommand builds the command to be executed. args passed here are any additional
-// arguments to be passed to yt-dlp (commonly URLs or similar). This should not be used
-// directly unless you want to reference the arguments passed to yt-dlp.
-func (c *Command) BuildCommand(ctx context.Context, args ...string) *exec.Cmd {
+// endOfOptions tells yt-dlp to stop parsing flags, and to treat all following
+// arguments as positional arguments (URLs, video IDs, etc).
+const endOfOptions = "--"
+
+// positionalArgs returns urls prefixed with [endOfOptions], so yt-dlp never
+// interprets them as flags, even if they start with "-" (e.g. "--exec=..."). This
+// also allows video IDs which start with "-" to be used. Returns nil if no urls
+// are provided.
+func positionalArgs(urls []string) []string {
+	if len(urls) == 0 {
+		return nil
+	}
+	return append([]string{endOfOptions}, urls...)
+}
+
+// BuildCommand builds the command that [Command.Run] would execute with the same
+// urls. urls are always passed to yt-dlp as positional arguments (after "--"), so
+// they cannot be interpreted as flags, even if they start with "-". This should
+// not be used directly unless you want to reference the arguments passed to
+// yt-dlp, or need to execute the command yourself.
+//
+// See [Command.BuildCommandRaw] if you need to pass arbitrary arguments.
+func (c *Command) BuildCommand(ctx context.Context, urls ...string) *exec.Cmd {
+	return c.BuildCommandRaw(ctx, positionalArgs(urls)...)
+}
+
+// BuildCommandRaw is like [Command.BuildCommand], but args are appended as-is,
+// after any flags previously set. Any args which start with "-" are interpreted
+// by yt-dlp as flags.
+//
+// WARNING: never pass untrusted input (e.g. user-provided URLs) to this method.
+// It allows setting any yt-dlp flag, including flags like --exec, which run
+// arbitrary commands. Use [Command.BuildCommand] for URLs instead.
+func (c *Command) BuildCommandRaw(ctx context.Context, args ...string) *exec.Cmd {
 	var cmdArgs []string
 
 	if bunResolveCache.Load() != nil {
@@ -242,7 +272,7 @@ func (c *Command) BuildCommand(ctx context.Context, args ...string) *exec.Cmd {
 		cmdArgs = append(cmdArgs, f.Raw()...)
 	}
 
-	cmdArgs = append(cmdArgs, args...) // URLs or similar.
+	cmdArgs = append(cmdArgs, args...)
 
 	var name string
 	var err error
@@ -376,15 +406,35 @@ func (c *Command) runWithResult(ctx context.Context, cmd *exec.Cmd) (*Result, er
 	return wrapError(result, err)
 }
 
-// Run invokes yt-dlp with the provided arguments (and any flags previously set),
-// and returns the results (stdout/stderr, exit code, etc). args should be the
-// URLs that would normally be passed in to yt-dlp. To download from previously
-// extracted info without re-hitting the site, use [Command.RunWithInfo].
-func (c *Command) Run(ctx context.Context, args ...string) (*Result, error) {
-	return c.run(ctx, nil, args...)
+// Run invokes yt-dlp with the provided urls (and any flags previously set), and
+// returns the results (stdout/stderr, exit code, etc). urls are the URLs (or other
+// positional arguments, like video IDs or "ytsearch:" queries) that would
+// normally be passed to yt-dlp. They are always passed after "--", so they cannot
+// be interpreted as flags, even if they start with "-". This makes it safe to
+// pass user-provided URLs. To download from previously extracted info without
+// re-hitting the site, use [Command.RunWithInfo].
+//
+// See [Command.RunRaw] if you need to pass arbitrary arguments, like flags which
+// don't have a builder method.
+func (c *Command) Run(ctx context.Context, urls ...string) (*Result, error) {
+	return c.run(ctx, nil, positionalArgs(urls))
 }
 
-func (c *Command) run(ctx context.Context, stdin io.Reader, args ...string) (*Result, error) {
+// RunRaw is like [Command.Run], but args are passed to yt-dlp as-is, after any
+// flags previously set. Any args which start with "-" are interpreted by yt-dlp
+// as flags. This is useful for flags which don't have a builder method (e.g.
+// flags added in a newer yt-dlp version). When mixing flags and URLs, place the
+// URLs after a "--" argument.
+//
+// WARNING: never pass untrusted input (e.g. user-provided URLs) to this method.
+// It allows setting any yt-dlp flag, including flags like --exec, which run
+// arbitrary commands. Use [Command.Run] for URLs instead.
+func (c *Command) RunRaw(ctx context.Context, args ...string) (*Result, error) {
+	return c.run(ctx, nil, args)
+}
+
+// run validates the flags, and runs yt-dlp with args passed as-is.
+func (c *Command) run(ctx context.Context, stdin io.Reader, args []string) (*Result, error) {
 	c.mu.RLock()
 	err := c.flagConfig.Validate()
 	c.mu.RUnlock()
@@ -392,7 +442,7 @@ func (c *Command) run(ctx context.Context, stdin io.Reader, args ...string) (*Re
 		return nil, err
 	}
 
-	cmd := c.BuildCommand(ctx, args...)
+	cmd := c.BuildCommandRaw(ctx, args...)
 	if stdin != nil {
 		cmd.Stdin = stdin
 	}
@@ -401,7 +451,7 @@ func (c *Command) run(ctx context.Context, stdin io.Reader, args ...string) (*Re
 
 // ExtractInfo runs yt-dlp with --skip-download --dump-json on a clone of
 // c (the caller's flags are not modified) and returns parsed extractor
-// JSON.
+// JSON. Like [Command.Run], urls are always passed as positional arguments.
 func (c *Command) ExtractInfo(ctx context.Context, urls ...string) ([]*ExtractedInfo, *Result, error) {
 	result, err := c.Clone().SkipDownload().DumpJSON().Run(ctx, urls...)
 	if err != nil {
@@ -431,7 +481,7 @@ func (c *Command) RunWithInfo(ctx context.Context, info []*ExtractedInfo) (*Resu
 	}
 
 	cc := c.Clone().LoadInfoJSON("-")
-	return cc.run(ctx, bytes.NewReader(data))
+	return cc.run(ctx, bytes.NewReader(data), nil)
 }
 
 type Flag struct {

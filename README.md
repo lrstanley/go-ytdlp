@@ -130,6 +130,23 @@ func main() {
 }
 ```
 
+### Untrusted input
+
+`Command.Run`, `Command.BuildCommand` and `Command.ExtractInfo` always pass URLs to yt-dlp after
+`--` (end of options), so a URL like `--exec=...` is treated as a URL, not a flag. This makes it safe
+to pass user-provided URLs, and also allows video IDs which start with `-`.
+
+`Command.RunRaw` and `Command.BuildCommandRaw` pass arguments as-is, which is useful for flags that
+don't have a builder method yet. **Never pass untrusted input to them**, as yt-dlp flags like `--exec`
+can run arbitrary commands.
+
+The same applies to flags set from untrusted input (e.g. `FlagConfig` JSON in an HTTP API). Use
+`FlagConfig.ValidateUntrusted` instead of `FlagConfig.Validate` to also reject flags which are known
+to be unsafe, such as flags which run commands, load config files or plugins, read or write arbitrary
+files, or redirect network traffic. This is a best-effort deny-list, which may not cover flags added
+in newer yt-dlp versions, so prefer only accepting an allow-listed set of flags where possible.
+Environment variables (`Command.SetEnvVar`) should never be set from untrusted input.
+
 ### Fancy UI using BubbleTea
 
 This example shows how to use **go-ytdlp** and [BubbleTea](https://github.com/charmbracelet/bubbletea)

@@ -16,7 +16,7 @@ import (
 //  - Version maps to cli flags: --version.
 //  - From option group: "General"
 func (c *Command) Version(ctx context.Context) (*Result, error) {
-	return c.runWithResult(ctx, c.BuildCommand(ctx, "--version"))
+	return c.runWithResult(ctx, c.BuildCommandRaw(ctx, "--version"))
 }
 
 // Check if updates are available.
@@ -28,7 +28,7 @@ func (c *Command) Version(ctx context.Context) (*Result, error) {
 //  - Update maps to cli flags: -U/--update.
 //  - From option group: "General"
 func (c *Command) Update(ctx context.Context) (*Result, error) {
-	return c.runWithResult(ctx, c.BuildCommand(ctx, "--update"))
+	return c.runWithResult(ctx, c.BuildCommandRaw(ctx, "--update"))
 }
 
 // Do not check for updates (default)
@@ -60,7 +60,7 @@ func (c *Command) UnsetUpdate() *Command {
 //  - UpdateTo maps to cli flags: --update-to=[CHANNEL]@[TAG].
 //  - From option group: "General"
 func (c *Command) UpdateTo(ctx context.Context, value string) (*Result, error) {
-	return c.runWithResult(ctx, c.BuildCommand(ctx, "--update-to", value))
+	return c.runWithResult(ctx, c.BuildCommandRaw(ctx, "--update-to", value))
 }
 
 // Ignore download and postprocessing errors. The download will be considered
@@ -129,7 +129,7 @@ func (c *Command) AbortOnError() *Command {
 //  - ListExtractors maps to cli flags: --list-extractors.
 //  - From option group: "General"
 func (c *Command) ListExtractors(ctx context.Context) (*Result, error) {
-	return c.runWithResult(ctx, c.BuildCommand(ctx, "--list-extractors"))
+	return c.runWithResult(ctx, c.BuildCommandRaw(ctx, "--list-extractors"))
 }
 
 // Output descriptions of all supported extractors and exit
@@ -138,7 +138,7 @@ func (c *Command) ListExtractors(ctx context.Context) (*Result, error) {
 //  - ExtractorDescriptions maps to cli flags: --extractor-descriptions.
 //  - From option group: "General"
 func (c *Command) ExtractorDescriptions(ctx context.Context) (*Result, error) {
-	return c.runWithResult(ctx, c.BuildCommand(ctx, "--extractor-descriptions"))
+	return c.runWithResult(ctx, c.BuildCommandRaw(ctx, "--extractor-descriptions"))
 }
 
 // Extractor names to use separated by commas. You can also use regexes, "all",
@@ -257,6 +257,7 @@ func (c *Command) UnsetConfigLocations() *Command {
 //  - See [Command.UnsetConfigLocations], for unsetting the flag.
 //  - ConfigLocations maps to cli flags: --config-locations=PATH.
 //  - From option group: "General"
+//  - Unsafe to set from untrusted input: loads additional options from arbitrary files. See [FlagConfig.ValidateUntrusted].
 func (c *Command) ConfigLocations(path string) *Command {
 	c.flagConfig.General.NoConfigLocations = nil
 	c.flagConfig.General.ConfigLocations = append(c.flagConfig.General.ConfigLocations, path)
@@ -271,6 +272,7 @@ func (c *Command) ConfigLocations(path string) *Command {
 //  - See [Command.UnsetPluginDirs], for unsetting the flag.
 //  - PluginDirs maps to cli flags: --plugin-dirs=DIR.
 //  - From option group: "General"
+//  - Unsafe to set from untrusted input: loads plugins (Python code) from arbitrary directories. See [FlagConfig.ValidateUntrusted].
 func (c *Command) PluginDirs(dir string) *Command {
 	c.flagConfig.General.NoPluginDirs = nil
 	c.flagConfig.General.PluginDirs = append(c.flagConfig.General.PluginDirs, dir)
@@ -311,6 +313,7 @@ func (c *Command) NoPluginDirs() *Command {
 //  - See [Command.UnsetJsRuntimes], for unsetting the flag.
 //  - JsRuntimes maps to cli flags: --js-runtimes=RUNTIME[:PATH].
 //  - From option group: "General"
+//  - Unsafe to set from untrusted input: runs an arbitrary JavaScript runtime binary. See [FlagConfig.ValidateUntrusted].
 func (c *Command) JsRuntimes(runtime string) *Command {
 	c.flagConfig.General.JsRuntimes = append(c.flagConfig.General.JsRuntimes, runtime)
 	return c
@@ -348,6 +351,7 @@ func (c *Command) NoJsRuntimes() *Command {
 //  - See [Command.UnsetRemoteComponents], for unsetting the flag.
 //  - RemoteComponents maps to cli flags: --remote-components=COMPONENT.
 //  - From option group: "General"
+//  - Unsafe to set from untrusted input: allows fetching remote components which are executed. See [FlagConfig.ValidateUntrusted].
 func (c *Command) RemoteComponents(component string) *Command {
 	c.flagConfig.General.NoRemoteComponents = nil
 	c.flagConfig.General.RemoteComponents = append(c.flagConfig.General.RemoteComponents, component)
@@ -610,6 +614,7 @@ func (c *Command) UnsetPresetAlias() *Command {
 //  - See [Command.UnsetProxy], for unsetting the flag.
 //  - Proxy maps to cli flags: --proxy=URL.
 //  - From option group: "Network"
+//  - Unsafe to set from untrusted input: sends traffic (including cookies and credentials) through an arbitrary proxy. See [FlagConfig.ValidateUntrusted].
 func (c *Command) Proxy(url string) *Command {
 	c.flagConfig.Network.Proxy = &url
 	return c
@@ -750,6 +755,7 @@ func (c *Command) UnsetForceIPv6() *Command {
 //  - See [Command.UnsetEnableFileURLs], for unsetting the flag.
 //  - EnableFileURLs maps to cli flags: --enable-file-urls.
 //  - From option group: "Network"
+//  - Unsafe to set from untrusted input: allows reading arbitrary local files through file:// URLs. See [FlagConfig.ValidateUntrusted].
 func (c *Command) EnableFileURLs() *Command {
 	c.flagConfig.Network.EnableFileURLs = new(true)
 	return c
@@ -770,6 +776,7 @@ func (c *Command) UnsetEnableFileURLs() *Command {
 //  - See [Command.UnsetGeoVerificationProxy], for unsetting the flag.
 //  - GeoVerificationProxy maps to cli flags: --geo-verification-proxy=URL.
 //  - From option group: "Geo-restriction"
+//  - Unsafe to set from untrusted input: sends traffic through an arbitrary proxy. See [FlagConfig.ValidateUntrusted].
 func (c *Command) GeoVerificationProxy(url string) *Command {
 	c.flagConfig.GeoRestriction.GeoVerificationProxy = &url
 	return c
@@ -1301,6 +1308,7 @@ func (c *Command) UnsetAgeLimit() *Command {
 //  - See [Command.UnsetDownloadArchive], for unsetting the flag.
 //  - DownloadArchive maps to cli flags: --download-archive=FILE.
 //  - From option group: "Video Selection"
+//  - Unsafe to set from untrusted input: writes to arbitrary files. See [FlagConfig.ValidateUntrusted].
 func (c *Command) DownloadArchive(file string) *Command {
 	c.flagConfig.VideoSelection.NoDownloadArchive = nil
 	c.flagConfig.VideoSelection.DownloadArchive = &file
@@ -1946,6 +1954,7 @@ func (c *Command) UnsetDownloadSections() *Command {
 //  - See [Command.UnsetDownloader], for unsetting the flag.
 //  - Downloader maps to cli flags: --downloader/--external-downloader=[PROTO:]NAME.
 //  - From option group: "Download"
+//  - Unsafe to set from untrusted input: runs an arbitrary external downloader binary. See [FlagConfig.ValidateUntrusted].
 func (c *Command) Downloader(name string) *Command {
 	c.flagConfig.Download.Downloader = append(c.flagConfig.Download.Downloader, name)
 	return c
@@ -1967,6 +1976,7 @@ func (c *Command) UnsetDownloader() *Command {
 //  - See [Command.UnsetDownloaderArgs], for unsetting the flag.
 //  - DownloaderArgs maps to cli flags: --downloader-args/--external-downloader-args=NAME:ARGS.
 //  - From option group: "Download"
+//  - Unsafe to set from untrusted input: passes arbitrary arguments to external downloaders, which can run commands. See [FlagConfig.ValidateUntrusted].
 func (c *Command) DownloaderArgs(nameargs string) *Command {
 	c.flagConfig.Download.DownloaderArgs = append(c.flagConfig.Download.DownloaderArgs, nameargs)
 	return c
@@ -1986,6 +1996,7 @@ func (c *Command) UnsetDownloaderArgs() *Command {
 //  - See [Command.UnsetBatchFile], for unsetting the flag.
 //  - BatchFile maps to cli flags: -a/--batch-file=FILE.
 //  - From option group: "Filesystem"
+//  - Unsafe to set from untrusted input: reads arbitrary files. See [FlagConfig.ValidateUntrusted].
 func (c *Command) BatchFile(file string) *Command {
 	c.flagConfig.Filesystem.NoBatchFile = nil
 	c.flagConfig.Filesystem.BatchFile = &file
@@ -2046,6 +2057,7 @@ func (c *Command) UnsetID() *Command {
 //  - See [Command.UnsetPaths], for unsetting the flag.
 //  - Paths maps to cli flags: -P/--paths=[TYPES:]PATH.
 //  - From option group: "Filesystem"
+//  - Unsafe to set from untrusted input: writes files to arbitrary paths. See [FlagConfig.ValidateUntrusted].
 func (c *Command) Paths(path string) *Command {
 	c.flagConfig.Filesystem.Paths = append(c.flagConfig.Filesystem.Paths, path)
 	return c
@@ -2067,6 +2079,7 @@ func (c *Command) UnsetPaths() *Command {
 //  - See [Command.UnsetOutput], for unsetting the flag.
 //  - Output maps to cli flags: -o/--output=[TYPES:]TEMPLATE.
 //  - From option group: "Filesystem"
+//  - Unsafe to set from untrusted input: writes files to arbitrary paths. See [FlagConfig.ValidateUntrusted].
 func (c *Command) Output(template string) *Command {
 	c.flagConfig.Filesystem.Output = &template
 	return c
@@ -2085,6 +2098,7 @@ func (c *Command) UnsetOutput() *Command {
 //  - See [Command.UnsetOutputNaPlaceholder], for unsetting the flag.
 //  - OutputNaPlaceholder maps to cli flags: --output-na-placeholder=TEXT.
 //  - From option group: "Filesystem"
+//  - Unsafe to set from untrusted input: can inject path components (e.g. "..") into output paths. See [FlagConfig.ValidateUntrusted].
 func (c *Command) OutputNaPlaceholder(text string) *Command {
 	c.flagConfig.Filesystem.OutputNaPlaceholder = &text
 	return c
@@ -2573,6 +2587,7 @@ func (c *Command) NoWriteComments() *Command {
 //  - See [Command.UnsetLoadInfoJSON], for unsetting the flag.
 //  - LoadInfoJSON maps to cli flags: --load-info-json=FILE.
 //  - From option group: "Filesystem"
+//  - Unsafe to set from untrusted input: reads arbitrary files. See [FlagConfig.ValidateUntrusted].
 func (c *Command) LoadInfoJSON(file string) *Command {
 	c.flagConfig.Filesystem.LoadInfoJSON = &file
 	return c
@@ -2591,6 +2606,7 @@ func (c *Command) UnsetLoadInfoJSON() *Command {
 //  - See [Command.UnsetCookies], for unsetting the flag.
 //  - Cookies maps to cli flags: --cookies=FILE.
 //  - From option group: "Filesystem"
+//  - Unsafe to set from untrusted input: reads from and writes to arbitrary files. See [FlagConfig.ValidateUntrusted].
 func (c *Command) Cookies(file string) *Command {
 	c.flagConfig.Filesystem.NoCookies = nil
 	c.flagConfig.Filesystem.Cookies = &file
@@ -2631,6 +2647,7 @@ func (c *Command) NoCookies() *Command {
 //  - See [Command.UnsetCookiesFromBrowser], for unsetting the flag.
 //  - CookiesFromBrowser maps to cli flags: --cookies-from-browser=BROWSER[+KEYRING][:PROFILE][::CONTAINER].
 //  - From option group: "Filesystem"
+//  - Unsafe to set from untrusted input: uses cookies from browsers on the host. See [FlagConfig.ValidateUntrusted].
 func (c *Command) CookiesFromBrowser(browser string) *Command {
 	c.flagConfig.Filesystem.NoCookiesFromBrowser = nil
 	c.flagConfig.Filesystem.CookiesFromBrowser = &browser
@@ -2666,6 +2683,7 @@ func (c *Command) NoCookiesFromBrowser() *Command {
 //  - See [Command.UnsetCacheDir], for unsetting the flag.
 //  - CacheDir maps to cli flags: --cache-dir=DIR.
 //  - From option group: "Filesystem"
+//  - Unsafe to set from untrusted input: writes to arbitrary directories. See [FlagConfig.ValidateUntrusted].
 func (c *Command) CacheDir(dir string) *Command {
 	c.flagConfig.Filesystem.NoCacheDir = nil
 	c.flagConfig.Filesystem.CacheDir = &dir
@@ -2699,6 +2717,7 @@ func (c *Command) NoCacheDir() *Command {
 //  - See [Command.UnsetRmCacheDir], for unsetting the flag.
 //  - RmCacheDir maps to cli flags: --rm-cache-dir.
 //  - From option group: "Filesystem"
+//  - Unsafe to set from untrusted input: deletes the cache directory. See [FlagConfig.ValidateUntrusted].
 func (c *Command) RmCacheDir() *Command {
 	c.flagConfig.Filesystem.RmCacheDir = new(true)
 	return c
@@ -3031,6 +3050,7 @@ func (c *Command) UnsetPrint() *Command {
 //  - See [Command.UnsetPrintToFile], for unsetting the flag.
 //  - PrintToFile maps to cli flags: --print-to-file=[WHEN:]TEMPLATE FILE.
 //  - From option group: "Verbosity Simulation"
+//  - Unsafe to set from untrusted input: writes to arbitrary files. See [FlagConfig.ValidateUntrusted].
 func (c *Command) PrintToFile(template, file string) *Command {
 	c.flagConfig.VerbositySimulation.PrintToFile = append(c.flagConfig.VerbositySimulation.PrintToFile, &FlagPrintToFile{
 		Template: template,
@@ -3530,6 +3550,7 @@ func (c *Command) UnsetLegacyServerConnect() *Command {
 //  - See [Command.UnsetCheckCertificates], for unsetting the flag.
 //  - NoCheckCertificates maps to cli flags: --no-check-certificates.
 //  - From option group: "Workarounds"
+//  - Unsafe to set from untrusted input: disables TLS certificate validation. See [FlagConfig.ValidateUntrusted].
 func (c *Command) NoCheckCertificates() *Command {
 	c.flagConfig.Workarounds.NoCheckCertificates = new(true)
 	return c
@@ -4314,6 +4335,7 @@ func (c *Command) UnsetNetrc() *Command {
 //  - See [Command.UnsetNetrcLocation], for unsetting the flag.
 //  - NetrcLocation maps to cli flags: --netrc-location=PATH.
 //  - From option group: "Authentication"
+//  - Unsafe to set from untrusted input: reads credentials from arbitrary files. See [FlagConfig.ValidateUntrusted].
 func (c *Command) NetrcLocation(path string) *Command {
 	c.flagConfig.Authentication.NetrcLocation = &path
 	return c
@@ -4332,6 +4354,7 @@ func (c *Command) UnsetNetrcLocation() *Command {
 //  - See [Command.UnsetNetrcCmd], for unsetting the flag.
 //  - NetrcCmd maps to cli flags: --netrc-cmd=NETRC_CMD.
 //  - From option group: "Authentication"
+//  - Unsafe to set from untrusted input: runs arbitrary commands. See [FlagConfig.ValidateUntrusted].
 func (c *Command) NetrcCmd(netrcCmd string) *Command {
 	c.flagConfig.Authentication.NetrcCmd = &netrcCmd
 	return c
@@ -4442,6 +4465,7 @@ func (c *Command) UnsetApListMSO() *Command {
 //  - See [Command.UnsetClientCertificate], for unsetting the flag.
 //  - ClientCertificate maps to cli flags: --client-certificate=CERTFILE.
 //  - From option group: "Authentication"
+//  - Unsafe to set from untrusted input: reads arbitrary files, and uses them as client certificates. See [FlagConfig.ValidateUntrusted].
 func (c *Command) ClientCertificate(certfile string) *Command {
 	c.flagConfig.Authentication.ClientCertificate = &certfile
 	return c
@@ -4460,6 +4484,7 @@ func (c *Command) UnsetClientCertificate() *Command {
 //  - See [Command.UnsetClientCertificateKey], for unsetting the flag.
 //  - ClientCertificateKey maps to cli flags: --client-certificate-key=KEYFILE.
 //  - From option group: "Authentication"
+//  - Unsafe to set from untrusted input: reads arbitrary files, and uses them as client certificate keys. See [FlagConfig.ValidateUntrusted].
 func (c *Command) ClientCertificateKey(keyfile string) *Command {
 	c.flagConfig.Authentication.ClientCertificateKey = &keyfile
 	return c
@@ -4608,6 +4633,7 @@ func (c *Command) UnsetRecodeVideo() *Command {
 //  - See [Command.UnsetPostProcessorArgs], for unsetting the flag.
 //  - PostProcessorArgs maps to cli flags: --postprocessor-args/--ppa=NAME:ARGS.
 //  - From option group: "Post-Processing"
+//  - Unsafe to set from untrusted input: passes arbitrary arguments to post-processors (e.g. ffmpeg), which can read and write arbitrary files. See [FlagConfig.ValidateUntrusted].
 func (c *Command) PostProcessorArgs(nameargs string) *Command {
 	c.flagConfig.PostProcessing.PostProcessorArgs = append(c.flagConfig.PostProcessing.PostProcessorArgs, nameargs)
 	return c
@@ -5036,6 +5062,7 @@ func (c *Command) UnsetFixup() *Command {
 //  - See [Command.UnsetFFmpegLocation], for unsetting the flag.
 //  - FFmpegLocation maps to cli flags: --ffmpeg-location=PATH.
 //  - From option group: "Post-Processing"
+//  - Unsafe to set from untrusted input: runs an arbitrary ffmpeg binary. See [FlagConfig.ValidateUntrusted].
 func (c *Command) FFmpegLocation(path string) *Command {
 	c.flagConfig.PostProcessing.FFmpegLocation = &path
 	return c
@@ -5061,6 +5088,7 @@ func (c *Command) UnsetFFmpegLocation() *Command {
 //  - See [Command.UnsetExec], for unsetting the flag.
 //  - Exec maps to cli flags: --exec=[WHEN:]CMD.
 //  - From option group: "Post-Processing"
+//  - Unsafe to set from untrusted input: runs arbitrary commands. See [FlagConfig.ValidateUntrusted].
 func (c *Command) Exec(cmd string) *Command {
 	c.flagConfig.PostProcessing.NoExec = nil
 	c.flagConfig.PostProcessing.Exec = append(c.flagConfig.PostProcessing.Exec, cmd)
@@ -5094,6 +5122,7 @@ func (c *Command) NoExec() *Command {
 //  - See [Command.UnsetExecBeforeDownload], for unsetting the flag.
 //  - ExecBeforeDownload maps to cli flags: --exec-before-download=CMD (hidden).
 //  - From option group: "Post-Processing"
+//  - Unsafe to set from untrusted input: runs arbitrary commands. See [FlagConfig.ValidateUntrusted].
 //
 // Deprecated: Use [Command.Exec] with `before_dl:CMD` as an argument.
 func (c *Command) ExecBeforeDownload(cmd string) *Command {
@@ -5294,6 +5323,7 @@ func (c *Command) NoForceKeyframesAtCuts() *Command {
 //  - See [Command.UnsetUsePostProcessor], for unsetting the flag.
 //  - UsePostProcessor maps to cli flags: --use-postprocessor=NAME[:ARGS].
 //  - From option group: "Post-Processing"
+//  - Unsafe to set from untrusted input: enables plugin post-processors with arbitrary arguments. See [FlagConfig.ValidateUntrusted].
 func (c *Command) UsePostProcessor(name string) *Command {
 	c.flagConfig.PostProcessing.UsePostProcessor = append(c.flagConfig.PostProcessing.UsePostProcessor, name)
 	return c
@@ -5396,6 +5426,7 @@ func (c *Command) UnsetSponsorblock() *Command {
 //  - See [Command.UnsetSponsorblockAPI], for unsetting the flag.
 //  - SponsorblockAPI maps to cli flags: --sponsorblock-api=URL.
 //  - From option group: "SponsorBlock"
+//  - Unsafe to set from untrusted input: sends requests to an arbitrary URL. See [FlagConfig.ValidateUntrusted].
 func (c *Command) SponsorblockAPI(url string) *Command {
 	c.flagConfig.SponsorBlock.SponsorblockAPI = &url
 	return c

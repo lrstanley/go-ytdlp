@@ -33,7 +33,7 @@ import (
         title={{ $option.Name | to_camel }}
     {{- ""}}"
     {{- " " -}}
-    jsonschema_extras:"uid={{ $option.ID }}"
+    jsonschema_extras:"uid={{ $option.ID }}{{ if $option.Unsafe }},unsafe=true{{ end }}"
     {{- " " -}}
     jsonschema_description:{{ $option.Help | quote }}
 {{- end -}}{{/* end define flag-jsonschema */}}
@@ -99,10 +99,71 @@ func (f *FlagConfig) Validate() error {
     return nil
 }
 
-func (f *FlagConfig) ToFlags() (flags Flags) {
+// unsafeFlags maps flags which are known to be unsafe to set from untrusted input,
+// to their JSON path and the reason. See [FlagConfig.ValidateUntrusted].
+var unsafeFlags = map[string]struct{ jsonPath, reason string }{
+    {{- range $group := .OptionGroups }}
+        {{- range $option := $group.Options }}
+            {{- if or $option.Executable (not $option.Unsafe) }}{{ continue }}{{ end }}
+            {{ $option.Flag | quote }}: {"{{ $group.Name | to_snake }}.{{ $option.Name | to_snake }}", {{ $option.Unsafe | quote }}},
+        {{- end }}{{/* end range for options */}}
+    {{- end }}{{/* end range for option groups */}}
+}
+
+// ValidateUntrusted is like [FlagConfig.Validate], but also returns an error for
+// each flag that is set, and is known to be unsafe to set from untrusted input
+// (e.g. JSON from an HTTP request). This includes flags which can run commands,
+// load plugins or config files, read or write arbitrary files, or redirect
+// network traffic. These errors are returned as a single
+// [ErrMultipleJSONParsingFlags], and each wraps [ErrUnsafeFlag].
+//
+// Call this on the untrusted flag config, before merging it with any flags you
+// set yourself (e.g. an output path), and before using it in a [Command] (which
+// may add flags of its own, like --js-runtimes).
+//
+// This is a best-effort deny-list, and it may not include flags added in newer
+// yt-dlp versions. When possible, only accept an allow-listed set of flags from
+// untrusted input instead. The reason each flag is considered unsafe is
+// available through the optiondata package.
+func (f *FlagConfig) ValidateUntrusted() error {
+    if err := f.Validate(); err != nil {
+        return err
+    }
+
+    // Check the flags that would be passed to yt-dlp (before de-duplication), so
+    // this can't diverge from what is actually set.
+    var errs []*ErrJSONParsingFlag
+    seen := make(map[string]struct{})
+    for _, flag := range f.groupFlags() {
+        entry, ok := unsafeFlags[flag.Flag]
+        if _, dup := seen[flag.Flag]; !ok || dup {
+            continue
+        }
+        seen[flag.Flag] = struct{}{}
+        errs = append(errs, &ErrJSONParsingFlag{
+            JSONPath: entry.jsonPath,
+            Flag:     flag.Flag,
+            ID:       flag.ID,
+            Err:      fmt.Errorf("%w: %s", ErrUnsafeFlag, entry.reason),
+        })
+    }
+
+    if len(errs) > 0 {
+        return &ErrMultipleJSONParsingFlags{Errors: errs}
+    }
+    return nil
+}
+
+// groupFlags returns the flags from all groups, before de-duplication.
+func (f *FlagConfig) groupFlags() (flags Flags) {
     {{- range $group := .OptionGroups }}
         flags = append(flags, f.{{ $group.Name | to_camel }}.ToFlags()...)
     {{- end }}{{/* end range for option groups */}}
+    return flags
+}
+
+func (f *FlagConfig) ToFlags() (flags Flags) {
+    flags = f.groupFlags()
 
     // Deduplicate flags by their ID, where only the last one is kept.
     if len(flags) > 1 {

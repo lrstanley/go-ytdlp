@@ -127,6 +127,11 @@ type Option struct {
 	NArgs int `json:"nargs"`
 	// NoOverride is true if the option should not override other flags with the same ID.
 	NoOverride bool `json:"no_override"`
+	// Unsafe contains the reason the option is known to be unsafe to set from
+	// untrusted input (e.g. it can run commands, or read/write arbitrary files).
+	// Empty if the option isn't known to be unsafe, which doesn't guarantee that
+	// it's safe.
+	Unsafe string `json:"unsafe,omitempty"`
 }
 
 type OptionURL struct {

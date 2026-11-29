@@ -126,6 +126,10 @@ func IsUnknownError(err error) (*ErrUnknown, bool) {
 	return e, errors.As(err, &e) //nolint:gocritic
 }
 
+// ErrUnsafeFlag is wrapped by the errors returned by [FlagConfig.ValidateUntrusted],
+// for flags which are known to be unsafe to set from untrusted input.
+var ErrUnsafeFlag = errors.New("flag is unsafe to set from untrusted input")
+
 type ErrJSONParsingFlag struct {
 	ID       string `json:"id,omitempty"`
 	JSONPath string `json:"json_path,omitempty"`

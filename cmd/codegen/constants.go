@@ -124,6 +124,54 @@ var knownExecutable = []string{
 	"print_help",
 }
 
+// knownUnsafeFlags are flags which are known to be unsafe to set from untrusted
+// input (e.g. FlagConfig JSON from an HTTP request), mapped to the reason why.
+// This is a best-effort list, and doesn't need to include executable flags
+// (e.g. --update-to), as they can't be set through FlagConfig. Entries for flags
+// that no longer exist only log a warning, so they don't break automated updates.
+var knownUnsafeFlags = map[string]string{
+	// Run arbitrary commands, binaries or code.
+	"--exec":                 "runs arbitrary commands",
+	"--exec-before-download": "runs arbitrary commands",
+	"--netrc-cmd":            "runs arbitrary commands",
+	"--ffmpeg-location":      "runs an arbitrary ffmpeg binary",
+	"--js-runtimes":          "runs an arbitrary JavaScript runtime binary",
+	"--downloader":           "runs an arbitrary external downloader binary",
+	"--downloader-args":      "passes arbitrary arguments to external downloaders, which can run commands",
+	"--postprocessor-args":   "passes arbitrary arguments to post-processors (e.g. ffmpeg), which can read and write arbitrary files",
+	"--plugin-dirs":          "loads plugins (Python code) from arbitrary directories",
+	"--use-postprocessor":    "enables plugin post-processors with arbitrary arguments",
+	"--remote-components":    "allows fetching remote components which are executed",
+
+	// Load additional options.
+	"--config-locations": "loads additional options from arbitrary files",
+
+	// Read local files or credentials.
+	"--batch-file":             "reads arbitrary files",
+	"--load-info-json":         "reads arbitrary files",
+	"--enable-file-urls":       "allows reading arbitrary local files through file:// URLs",
+	"--netrc-location":         "reads credentials from arbitrary files",
+	"--cookies-from-browser":   "uses cookies from browsers on the host",
+	"--cookies":                "reads from and writes to arbitrary files",
+	"--client-certificate":     "reads arbitrary files, and uses them as client certificates",
+	"--client-certificate-key": "reads arbitrary files, and uses them as client certificate keys",
+
+	// Write or delete files at arbitrary paths.
+	"--output":                "writes files to arbitrary paths",
+	"--paths":                 "writes files to arbitrary paths",
+	"--output-na-placeholder": "can inject path components (e.g. \"..\") into output paths",
+	"--print-to-file":         "writes to arbitrary files",
+	"--download-archive":      "writes to arbitrary files",
+	"--cache-dir":             "writes to arbitrary directories",
+	"--rm-cache-dir":          "deletes the cache directory",
+
+	// Redirect or weaken network traffic.
+	"--proxy":                  "sends traffic (including cookies and credentials) through an arbitrary proxy",
+	"--geo-verification-proxy": "sends traffic through an arbitrary proxy",
+	"--sponsorblock-api":       "sends requests to an arbitrary URL",
+	"--no-check-certificates":  "disables TLS certificate validation",
+}
+
 // knownAllowsMultiple are dest or flag names that allow being invoked multiple times.
 var knownAllowsMultiple = []string{
 	"--paths",

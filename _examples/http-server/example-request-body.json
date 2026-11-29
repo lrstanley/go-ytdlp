@@ -3,6 +3,7 @@
   "args": [
     "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
   ],
+  "output": "%(extractor)s - %(title)s.%(ext)s",
   "flags": {
     "verbosity_simulation": {
       "print_json": true,
@@ -19,8 +20,7 @@
     },
     "filesystem": {
       "no_overwrites": true,
-      "continue": true,
-      "output": "%(extractor)s - %(title)s.%(ext)s"
+      "continue": true
     }
   }
 }

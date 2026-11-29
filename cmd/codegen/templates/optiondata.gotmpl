@@ -134,6 +134,9 @@ var (
                 {{- if $option.NoOverride }}
                 NoOverride: true,
                 {{- end }}
+                {{- if $option.Unsafe }}
+                Unsafe: {{ $option.Unsafe | quote }},
+                {{- end }}
             }
         {{- end }}
     {{- end }}

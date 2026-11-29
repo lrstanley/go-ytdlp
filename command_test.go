@@ -257,9 +257,10 @@ func TestCommand_Unset(t *testing.T) {
 		t.Fatal("expected --no-progress flag to not be set")
 	}
 
-	// Progress and NoProgress should conflict, so arg length should be 5 (no-update, executable, output, output value, and url).
-	if len(cmd.Args) != 5 {
-		t.Fatalf("expected arg length to be 4, got %d: %#v", len(cmd.Args), cmd.Args)
+	// Progress and NoProgress should conflict, so arg length should be 6 (executable,
+	// no-update, output, output value, end-of-options separator, and url).
+	if len(cmd.Args) != 6 {
+		t.Fatalf("expected arg length to be 6, got %d: %#v", len(cmd.Args), cmd.Args)
 	}
 }
 
@@ -593,4 +594,98 @@ func TestCommand_RunWithInfo(t *testing.T) {
 	if len(matches) == 0 {
 		t.Fatal("expected a downloaded file")
 	}
+}
+
+func TestCommand_BuildCommand_positionalArgs(t *testing.T) {
+	t.Parallel()
+
+	const url = "https://example.com/video.mp4"
+
+	tests := []struct {
+		name     string
+		urls     []string
+		wantTail []string
+	}{
+		{name: "none", urls: nil, wantTail: nil},
+		{name: "single", urls: []string{url}, wantTail: []string{"--", url}},
+		{name: "dash-prefixed-id", urls: []string{"-wtIMTCHWuI"}, wantTail: []string{"--", "-wtIMTCHWuI"}},
+		{
+			name:     "flag-injection",
+			urls:     []string{"--exec=echo injected", "--config-locations=/tmp/evil.conf", url},
+			wantTail: []string{"--", "--exec=echo injected", "--config-locations=/tmp/evil.conf", url},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// NoJsRuntimes prevents the bun resolve cache from adding flags.
+			cmd := New().NoUpdate().NoJsRuntimes()
+			want := slices.Concat(cmd.BuildCommandRaw(t.Context()).Args, tt.wantTail)
+
+			if args := cmd.BuildCommand(t.Context(), tt.urls...).Args; !slices.Equal(args, want) {
+				t.Fatalf("expected args %q, got %q", want, args)
+			}
+		})
+	}
+}
+
+func TestCommand_BuildCommandRaw(t *testing.T) {
+	t.Parallel()
+
+	args := New().NoUpdate().BuildCommandRaw(t.Context(), "--version").Args
+
+	if args[len(args)-1] != "--version" || slices.Contains(args, endOfOptions) {
+		t.Fatalf("expected args to be passed as-is, got %q", args)
+	}
+}
+
+// TestCommand_Run_flagInjection ensures that URLs passed to [Command.Run] can't
+// be used to set yt-dlp flags, using a real yt-dlp invocation. --output is used
+// as the injected flag, as it has a visible side effect on all platforms. The
+// same arguments are passed to [Command.RunRaw] as a control, to ensure the
+// injected flag would otherwise take effect.
+func TestCommand_Run_flagInjection(t *testing.T) {
+	server := newMockServer(t, "testdata/sample-1.mp4")
+
+	run := func(t *testing.T, raw bool) (dir string) {
+		t.Helper()
+		dir = t.TempDir()
+
+		cmd := New().
+			NoUpdate().
+			IgnoreErrors().
+			Output(filepath.Join(dir, "safe.%(ext)s"))
+
+		args := []string{"--output=" + filepath.Join(dir, "injected.%(ext)s"), server.fileURL}
+
+		if raw {
+			_, _ = cmd.RunRaw(t.Context(), args...)
+		} else {
+			_, _ = cmd.Run(t.Context(), args...)
+		}
+
+		return dir
+	}
+
+	t.Run("Run", func(t *testing.T) {
+		dir := run(t, false)
+
+		if matches, _ := filepath.Glob(filepath.Join(dir, "injected.*")); len(matches) > 0 {
+			t.Fatalf("injected flag was interpreted by yt-dlp: %q", matches)
+		}
+
+		if _, err := os.Stat(filepath.Join(dir, "safe.mp4")); err != nil {
+			t.Fatalf("expected the real URL to still be downloaded: %v", err)
+		}
+	})
+
+	t.Run("RunRaw", func(t *testing.T) {
+		dir := run(t, true)
+
+		if _, err := os.Stat(filepath.Join(dir, "injected.mp4")); err != nil {
+			t.Fatalf("expected the flag to be interpreted by yt-dlp with RunRaw: %v", err)
+		}
+	})
 }

@@ -22,6 +22,9 @@
 {{- end }}{{/* end if executable */}}
 //  - {{ $option.Name | to_camel }} maps to cli flags: {{ $option.AllFlags | join "/" }}{{ if $option.MetaArgs }}={{ $option.MetaArgs }}{{ end }}{{ if $option.Hidden }} (hidden){{ end }}.
 //  - From option group: {{ $option.Parent.Name | quote }}
+{{- if $option.Unsafe }}
+//  - Unsafe to set from untrusted input: {{ $option.Unsafe }}. See [FlagConfig.ValidateUntrusted].
+{{- end }}{{/* end if unsafe */}}
 {{- if $option.Deprecated }}
 //
 // Deprecated: {{ $option.Deprecated }}

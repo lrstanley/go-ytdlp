@@ -5,8 +5,14 @@
 package ytdlp
 
 import (
+	"encoding/json/v2"
 	"errors"
+	"reflect"
+	"slices"
+	"strings"
 	"testing"
+
+	"github.com/lrstanley/go-ytdlp/optiondata"
 )
 
 func TestFlagConfigValidateFlattensGroupErrors(t *testing.T) {
@@ -159,5 +165,188 @@ func TestOverlayFlagConfig(t *testing.T) {
 	}
 	if len(warnings) == 0 {
 		t.Fatal("expected conflict warnings from base")
+	}
+}
+
+func TestFlagConfig_ValidateUntrusted(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		json      string
+		wantPaths []string
+	}{
+		{name: "empty", json: `{}`},
+		{
+			name: "safe-flags",
+			json: `{"video_format":{"format_sort":["res,ext:mp4:m4a"]},"video_selection":{"no_playlist":true}}`,
+		},
+		{
+			name:      "exec",
+			json:      `{"post_processing":{"exec":["touch /tmp/pwned"]}}`,
+			wantPaths: []string{"post_processing.exec"},
+		},
+		{
+			name:      "output",
+			json:      `{"filesystem":{"output":"/etc/%(title)s"}}`,
+			wantPaths: []string{"filesystem.output"},
+		},
+		{
+			name:      "bool-true",
+			json:      `{"network":{"enable_file_urls":true}}`,
+			wantPaths: []string{"network.enable_file_urls"},
+		},
+		{
+			name: "bool-false",
+			json: `{"workarounds":{"no_check_certificates":false}}`,
+		},
+		{
+			name: "multiple",
+			json: `{"general":{"config_locations":["/tmp/evil.conf"]},"network":{"proxy":"http://127.0.0.1:8080"}}`,
+			wantPaths: []string{
+				"general.config_locations",
+				"network.proxy",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var fc FlagConfig
+			if err := json.Unmarshal([]byte(tt.json), &fc); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := fc.Validate(); err != nil {
+				t.Fatalf("expected config to pass regular validation: %v", err)
+			}
+
+			err := fc.ValidateUntrusted()
+			if len(tt.wantPaths) == 0 {
+				if err != nil {
+					t.Fatalf("expected no error, got: %v", err)
+				}
+				return
+			}
+
+			if !errors.Is(err, ErrUnsafeFlag) {
+				t.Fatalf("expected error to wrap ErrUnsafeFlag, got: %v", err)
+			}
+
+			var paths []string
+			for _, e := range JSONParsingFlagErrors(err) {
+				paths = append(paths, e.JSONPath)
+			}
+			slices.Sort(paths)
+
+			if !slices.Equal(paths, tt.wantPaths) {
+				t.Fatalf("expected unsafe paths %q, got %q", tt.wantPaths, paths)
+			}
+		})
+	}
+}
+
+func TestFlagConfig_ValidateUntrusted_invalid(t *testing.T) {
+	t.Parallel()
+
+	fc := &FlagConfig{}
+	fc.General.IgnoreErrors = new(true)
+	fc.General.AbortOnError = new(true)
+
+	if err := fc.ValidateUntrusted(); err == nil || errors.Is(err, ErrUnsafeFlag) {
+		t.Fatalf("expected regular validation error, got: %v", err)
+	}
+}
+
+// TestFlagConfig_ValidateUntrusted_allUnsafe sets every [FlagConfig] field whose
+// option is marked as unsafe in optiondata, and ensures each one is rejected.
+// The generated check differs by field type, so this covers all of them.
+func TestFlagConfig_ValidateUntrusted_allUnsafe(t *testing.T) {
+	t.Parallel()
+
+	unsafe := map[string]string{} // flag -> reason.
+	for _, opt := range optiondata.Options {
+		if opt.Unsafe != "" && !opt.Executable {
+			unsafe[opt.DefaultFlag] = opt.Unsafe
+		}
+	}
+	if len(unsafe) == 0 {
+		t.Fatal("expected at least one unsafe option in optiondata")
+	}
+
+	found := map[string]bool{}
+
+	cfg := reflect.ValueOf(&FlagConfig{}).Elem()
+	for i := range cfg.NumField() {
+		group := cfg.Field(i)
+		groupName, _, _ := strings.Cut(cfg.Type().Field(i).Tag.Get("json"), ",")
+
+		for j := range group.NumField() {
+			field := group.Type().Field(j)
+			name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+			opt := optiondata.FindByName(name)
+			if opt == nil || opt.Unsafe == "" || opt.Executable {
+				continue
+			}
+			found[opt.DefaultFlag] = true
+
+			t.Run(opt.DefaultFlag, func(t *testing.T) {
+				t.Parallel()
+
+				fc := &FlagConfig{}
+				setNonZero(t, reflect.ValueOf(fc).Elem().Field(i).Field(j))
+
+				errs := JSONParsingFlagErrors(fc.ValidateUntrusted())
+				if len(errs) != 1 {
+					t.Fatalf("expected exactly one error, got %d: %v", len(errs), errs)
+				}
+
+				if want := groupName + "." + name; errs[0].JSONPath != want {
+					t.Fatalf("expected json path %q, got %q", want, errs[0].JSONPath)
+				}
+				if errs[0].Flag != opt.DefaultFlag {
+					t.Fatalf("expected flag %q, got %q", opt.DefaultFlag, errs[0].Flag)
+				}
+				if !errors.Is(errs[0], ErrUnsafeFlag) || !strings.Contains(errs[0].Error(), opt.Unsafe) {
+					t.Fatalf("expected error to wrap ErrUnsafeFlag with reason %q, got: %v", opt.Unsafe, errs[0])
+				}
+			})
+		}
+	}
+
+	for flag := range unsafe {
+		if !found[flag] {
+			t.Errorf("unsafe option %s not found in FlagConfig", flag)
+		}
+	}
+}
+
+// setNonZero sets v (a pointer or slice field) to a value which results in the
+// flag being set.
+func setNonZero(t *testing.T, v reflect.Value) {
+	t.Helper()
+
+	switch v.Kind() { //nolint:exhaustive
+	case reflect.Pointer:
+		elem := reflect.New(v.Type().Elem())
+		switch elem.Elem().Kind() { //nolint:exhaustive
+		case reflect.Bool:
+			elem.Elem().SetBool(true)
+		case reflect.String:
+			elem.Elem().SetString("x")
+		}
+		v.Set(elem)
+	case reflect.Slice:
+		s := reflect.MakeSlice(v.Type(), 1, 1)
+		if s.Index(0).Kind() == reflect.Pointer {
+			setNonZero(t, s.Index(0))
+		}
+		v.Set(s)
+	case reflect.Struct, reflect.String, reflect.Bool:
+		// Element of a slice, or the target of a pointer: zero values are fine.
+	default:
+		t.Fatalf("unsupported field kind: %s", v.Kind())
 	}
 }

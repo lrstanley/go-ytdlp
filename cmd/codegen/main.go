@@ -201,6 +201,10 @@ func main() {
 		os.Exit(1)
 	}
 
+	for _, flag := range data.StaleUnsafeFlags() {
+		slog.Warn("known unsafe flag not found in exported options, ignoring", "flag", flag)
+	}
+
 	data.Generate()
 
 	createTemplateFile(os.Args[2], "optiondata/optiondata.gen.go", optionDataTmpl, data)

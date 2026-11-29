@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/lrstanley/go-ytdlp"
@@ -23,20 +24,41 @@ import (
 //         -H "Content-Type: application/json" \
 //         --data @example-request-body.json \
 //         http://localhost:8080/download
+//
+// Security notes, when accepting requests from untrusted clients:
+//   - URLs passed to [ytdlp.Command.Run] are always treated as positional
+//     arguments, so they can't be used to set flags.
+//   - Flags are checked with [ytdlp.FlagConfig.ValidateUntrusted], which rejects
+//     flags known to be unsafe (e.g. "exec", "config_locations", "output").
+//     This is a best-effort deny-list, so in a real application, prefer only
+//     accepting an allow-listed set of flags.
+//   - The output template is accepted separately, and must be a single file name
+//     (no directories), so files are only written directly inside downloadsPath.
+//     Checking for ".." isn't enough, as yt-dlp expands template fields (and
+//     their defaults/replacements, e.g. "%(id&..|)s") at download time, but it
+//     does sanitize "/" in expanded values. "$" and "%" (other than in "%(")
+//     are also rejected, as yt-dlp expands environment variables in the
+//     template ("$HOME", and "%HOME%" on Windows), which can add directories
+//     or leak values.
+//   - Never accept environment variables (e.g. for [ytdlp.Command.SetEnvVar])
+//     from untrusted clients, as variables like PATH can be used to run
+//     arbitrary commands.
 
 var downloadsPath = "/tmp/ytdlp-downloads"
 
+const defaultOutput = "%(extractor)s - %(title)s.%(ext)s"
+
 // RequestBody is an example of how you might structure a request.
 type RequestBody struct {
-	Env   map[string]string `json:"env,omitempty"`
-	Flags ytdlp.FlagConfig  `json:"flags"`
-	Args  []string          `json:"args"`
+	Flags  ytdlp.FlagConfig `json:"flags"`
+	Output string           `json:"output,omitempty"`
+	Args   []string         `json:"args"`
 }
 
 type requestBodyJSON struct {
-	Env   map[string]string `json:"env,omitempty"`
-	Flags jsontext.Value    `json:"flags"`
-	Args  []string          `json:"args"`
+	Flags  jsontext.Value `json:"flags"`
+	Output string         `json:"output,omitempty"`
+	Args   []string       `json:"args"`
 }
 
 func main() {
@@ -105,9 +127,9 @@ func postDownload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	body := RequestBody{
-		Env:   rawBody.Env,
-		Args:  rawBody.Args,
-		Flags: ytdlp.FlagConfig{},
+		Output: rawBody.Output,
+		Args:   rawBody.Args,
+		Flags:  ytdlp.FlagConfig{},
 	}
 	if len(rawBody.Flags) > 0 {
 		warnings, err := body.Flags.UnmarshalJSONWithWarnings(rawBody.Flags)
@@ -127,41 +149,38 @@ func postDownload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 2. Validate flags using [FlagConfig.Validate], or using the JSON schema (noted above).
-	if err := body.Flags.Validate(); err != nil {
+	// 2. Validate flags using [ytdlp.FlagConfig.ValidateUntrusted] (or [ytdlp.FlagConfig.Validate]
+	//    if the input is trusted). This must be done before merging in any flags that we set
+	//    ourselves, like the output path.
+	if err := body.Flags.ValidateUntrusted(); err != nil {
 		jsonError(w, r, http.StatusBadRequest, err)
 		return
 	}
 
-	// 3. Validate user provides at least one positional argument.
+	if body.Output == "" {
+		body.Output = defaultOutput
+	}
+	// "." is local, but filepath.Join would clean it to downloadsPath itself. "%" is
+	// only allowed as part of a "%(field)s" reference.
+	if !filepath.IsLocal(body.Output) || body.Output == "." ||
+		strings.ContainsAny(strings.ReplaceAll(body.Output, "%(", ""), `/\$%`) {
+		http.Error(w, "output must be a file name, without any directories or environment variables", http.StatusBadRequest)
+		return
+	}
+
+	// 3. Validate user provides at least one positional argument (URL). [ytdlp.Command.Run]
+	//    always passes these after "--", so they can't be interpreted as flags. Don't use
+	//    [ytdlp.Command.RunRaw] with user-provided values.
 	if len(body.Args) == 0 {
 		http.Error(w, "at least one positional argument is required", http.StatusBadRequest)
 		return
 	}
 
 	// 4. Use the values to construct and run a yt-dlp command, by calling `Command.SetFlagConfig`,
-	//    `Command.SetEnvVar`, and then `Command.Run`.
+	//    setting our own flags, and then `Command.Run`.
 	cmd := ytdlp.New().
-		SetFlagConfig(&body.Flags)
-
-	if body.Flags.Filesystem.Output != nil {
-		cmd.Output(filepath.Join(
-			downloadsPath,
-			*body.Flags.Filesystem.Output,
-		))
-	} else {
-		cmd.Output(filepath.Join(
-			downloadsPath,
-			"%(extractor)s - %(title)s.%(ext)s",
-		))
-	}
-
-	if body.Env != nil {
-		for k, v := range body.Env {
-			// You may want to allow-list certain env vars that people can provide, for security reasons.
-			cmd.SetEnvVar(k, v)
-		}
-	}
+		SetFlagConfig(&body.Flags).
+		Output(filepath.Join(downloadsPath, body.Output))
 
 	// print current run flags.
 	err := json.MarshalWrite(os.Stdout, cmd.GetFlagConfig(), jsontext.Multiline(true))

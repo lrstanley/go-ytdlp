@@ -1373,13 +1373,15 @@
 					"type": "string",
 					"title": "PrintToFile",
 					"description": "Append given template to the file. The values of WHEN and TEMPLATE are the same as that of --print. FILE uses the same syntax as the output template. This option can be used multiple times",
-					"uid": "print_to_file"
+					"uid": "print_to_file",
+					"unsafe": true
 				},
 				"file": {
 					"type": "string",
 					"title": "PrintToFile",
 					"description": "Append given template to the file. The values of WHEN and TEMPLATE are the same as that of --print. FILE uses the same syntax as the output template. This option can be used multiple times",
-					"uid": "print_to_file"
+					"uid": "print_to_file",
+					"unsafe": true
 				}
 			},
 			"additionalProperties": false,
@@ -1486,13 +1488,15 @@
 					"type": "string",
 					"title": "NetrcLocation",
 					"description": "Location of .netrc authentication data; either the path or its containing directory. Defaults to ~/.netrc",
-					"uid": "netrc_location"
+					"uid": "netrc_location",
+					"unsafe": true
 				},
 				"netrc_cmd": {
 					"type": "string",
 					"title": "NetrcCmd",
 					"description": "Command to execute to get the credentials for an extractor.",
-					"uid": "netrc_cmd"
+					"uid": "netrc_cmd",
+					"unsafe": true
 				},
 				"video_password": {
 					"type": "string",
@@ -1528,13 +1532,15 @@
 					"type": "string",
 					"title": "ClientCertificate",
 					"description": "Path to client certificate file in PEM format. May include the private key",
-					"uid": "client_certificate"
+					"uid": "client_certificate",
+					"unsafe": true
 				},
 				"client_certificate_key": {
 					"type": "string",
 					"title": "ClientCertificateKey",
 					"description": "Path to private key file for client certificate",
-					"uid": "client_certificate_key"
+					"uid": "client_certificate_key",
+					"unsafe": true
 				},
 				"client_certificate_password": {
 					"type": "string",
@@ -1905,7 +1911,8 @@
 					"type": "array",
 					"title": "Downloader",
 					"description": "Name or path of the external downloader to use (optionally) prefixed by the protocols (http, ftp, m3u8, dash, rtmp) to use it for. Currently supports native, aria2c, axel, curl, ffmpeg, httpie, wget. You can use this option multiple times to set different downloaders for different protocols. E.g. --downloader aria2c --downloader \"dash,m3u8:native\" will use aria2c for http/ftp downloads, and the native downloader for dash/m3u8 downloads",
-					"uid": "external_downloader"
+					"uid": "external_downloader",
+					"unsafe": true
 				},
 				"downloader_args": {
 					"items": {
@@ -1914,7 +1921,8 @@
 					"type": "array",
 					"title": "DownloaderArgs",
 					"description": "Give these arguments to the external downloader. Specify the downloader name and the arguments separated by a colon \":\". For ffmpeg, arguments can be passed to different positions using the same syntax as --postprocessor-args. You can use this option multiple times to give different arguments to different downloaders",
-					"uid": "external_downloader_args"
+					"uid": "external_downloader_args",
+					"unsafe": true
 				}
 			},
 			"additionalProperties": false,
@@ -2468,7 +2476,8 @@
 					"type": "string",
 					"title": "BatchFile",
 					"description": "File containing URLs to download (\"-\" for stdin), one URL per line. Lines starting with \"#\", \";\" or \"]\" are considered as comments and ignored",
-					"uid": "batchfile"
+					"uid": "batchfile",
+					"unsafe": true
 				},
 				"no_batch_file": {
 					"type": "boolean",
@@ -2488,19 +2497,22 @@
 					"type": "array",
 					"title": "Paths",
 					"description": "The paths where the files should be downloaded. Specify the type of file and the path separated by a colon \":\". All the same TYPES as --output are supported. Additionally, you can also provide \"home\" (default) and \"temp\" paths. All intermediary files are first downloaded to the temp path and then the final files are moved over to the home path after download is finished. This option is ignored if --output is an absolute path",
-					"uid": "paths"
+					"uid": "paths",
+					"unsafe": true
 				},
 				"output": {
 					"type": "string",
 					"title": "Output",
 					"description": "Output filename template; see \"OUTPUT TEMPLATE\" for details",
-					"uid": "outtmpl"
+					"uid": "outtmpl",
+					"unsafe": true
 				},
 				"output_na_placeholder": {
 					"type": "string",
 					"title": "OutputNaPlaceholder",
 					"description": "Placeholder for unavailable fields in --output (default: \"NA\")",
-					"uid": "outtmpl_na_placeholder"
+					"uid": "outtmpl_na_placeholder",
+					"unsafe": true
 				},
 				"autonumber_size": {
 					"type": "integer",
@@ -2660,13 +2672,15 @@
 					"type": "string",
 					"title": "LoadInfoJSON",
 					"description": "JSON file containing the video information (created with the \"--write-info-json\" option)",
-					"uid": "load_info_filename"
+					"uid": "load_info_filename",
+					"unsafe": true
 				},
 				"cookies": {
 					"type": "string",
 					"title": "Cookies",
 					"description": "Netscape formatted file to read cookies from and dump cookie jar in",
-					"uid": "cookiefile"
+					"uid": "cookiefile",
+					"unsafe": true
 				},
 				"no_cookies": {
 					"type": "boolean",
@@ -2678,7 +2692,8 @@
 					"type": "string",
 					"title": "CookiesFromBrowser",
 					"description": "The name of the browser to load cookies from. Currently supported browsers are: brave, chrome, chromium, edge, firefox, opera, safari, vivaldi, whale. Optionally, the KEYRING used for decrypting Chromium cookies on Linux, the name/path of the PROFILE to load cookies from, and the CONTAINER name (if Firefox) (\"none\" for no container) can be given with their respective separators. By default, all containers of the most recently accessed profile are used. Currently supported keyrings are: basictext, gnomekeyring, kwallet, kwallet5, kwallet6",
-					"uid": "cookiesfrombrowser"
+					"uid": "cookiesfrombrowser",
+					"unsafe": true
 				},
 				"no_cookies_from_browser": {
 					"type": "boolean",
@@ -2690,7 +2705,8 @@
 					"type": "string",
 					"title": "CacheDir",
 					"description": "Location in the filesystem where yt-dlp can store some downloaded information (such as client ids and signatures) permanently. By default ${XDG_CACHE_HOME}/yt-dlp",
-					"uid": "cachedir"
+					"uid": "cachedir",
+					"unsafe": true
 				},
 				"no_cache_dir": {
 					"type": "boolean",
@@ -2702,7 +2718,8 @@
 					"type": "boolean",
 					"title": "RmCacheDir",
 					"description": "Delete all filesystem cache files",
-					"uid": "rm_cachedir"
+					"uid": "rm_cachedir",
+					"unsafe": true
 				}
 			},
 			"additionalProperties": false,
@@ -3041,7 +3058,8 @@
 					"type": "array",
 					"title": "ConfigLocations",
 					"description": "Location of the main configuration file; either the path to the config or its containing directory (\"-\" for stdin). Can be used multiple times and inside other configuration files",
-					"uid": "config_locations"
+					"uid": "config_locations",
+					"unsafe": true
 				},
 				"plugin_dirs": {
 					"items": {
@@ -3050,7 +3068,8 @@
 					"type": "array",
 					"title": "PluginDirs",
 					"description": "Path to an additional directory to search for plugins. This option can be used multiple times to add multiple directories. Use \"default\" to search the default plugin directories (default)",
-					"uid": "plugin_dirs"
+					"uid": "plugin_dirs",
+					"unsafe": true
 				},
 				"no_plugin_dirs": {
 					"type": "boolean",
@@ -3065,7 +3084,8 @@
 					"type": "array",
 					"title": "JsRuntimes",
 					"description": "Additional JavaScript runtime to enable, with an optional location for the runtime (either the path to the binary or its containing directory). This option can be used multiple times to enable multiple runtimes. Supported runtimes are (in order of priority, from highest to lowest): deno, node, quickjs, bun. Only \"deno\" is enabled by default. The highest priority runtime that is both enabled and available will be used. In order to use a lower priority runtime when \"deno\" is available, --no-js-runtimes needs to be passed before enabling other runtimes",
-					"uid": "js_runtimes"
+					"uid": "js_runtimes",
+					"unsafe": true
 				},
 				"no_js_runtimes": {
 					"type": "boolean",
@@ -3080,7 +3100,8 @@
 					"type": "array",
 					"title": "RemoteComponents",
 					"description": "Remote components to allow yt-dlp to fetch when required. This option is currently not needed if you are using an official executable or have the requisite version of the yt-dlp-ejs package installed. You can use this option multiple times to allow multiple components. Supported values: ejs:npm (external JavaScript components from npm), ejs:github (external JavaScript components from yt-dlp-ejs GitHub). By default, no remote components are allowed",
-					"uid": "remote_components"
+					"uid": "remote_components",
+					"unsafe": true
 				},
 				"no_remote_components": {
 					"type": "boolean",
@@ -3262,7 +3283,8 @@
 					"type": "string",
 					"title": "GeoVerificationProxy",
 					"description": "Use this proxy to verify the IP address for some geo-restricted sites. The default proxy specified by --proxy (or none, if the option is not present) is used for the actual downloading",
-					"uid": "geo_verification_proxy"
+					"uid": "geo_verification_proxy",
+					"unsafe": true
 				},
 				"xff": {
 					"type": "string",
@@ -3377,7 +3399,8 @@
 					"type": "string",
 					"title": "Proxy",
 					"description": "Use the specified HTTP/HTTPS/SOCKS proxy. To enable SOCKS proxy, specify a proper scheme, e.g. socks5://user:pass@127.0.0.1:1080/. Pass in an empty string (--proxy \"\") for direct connection",
-					"uid": "proxy"
+					"uid": "proxy",
+					"unsafe": true
 				},
 				"socket_timeout": {
 					"type": "number",
@@ -3419,7 +3442,8 @@
 					"type": "boolean",
 					"title": "EnableFileURLs",
 					"description": "Enable file:// URLs. This is disabled by default for security reasons.",
-					"uid": "enable_file_urls"
+					"uid": "enable_file_urls",
+					"unsafe": true
 				}
 			},
 			"additionalProperties": false,
@@ -3830,7 +3854,8 @@
 					"type": "array",
 					"title": "PostProcessorArgs",
 					"description": "Give these arguments to the postprocessors. Specify the postprocessor/executable name and the arguments separated by a colon \":\" to give the argument to the specified postprocessor/executable. Supported PP are: Merger, ModifyChapters, SplitChapters, ExtractAudio, VideoRemuxer, VideoConvertor, Metadata, EmbedSubtitle, EmbedThumbnail, SubtitlesConvertor, ThumbnailsConvertor, FixupStretched, FixupM4a, FixupM3u8, FixupTimestamp and FixupDuration. The supported executables are: AtomicParsley, FFmpeg and FFprobe. You can also specify \"PP+EXE:ARGS\" to give the arguments to the specified executable only when being used by the specified postprocessor. Additionally, for ffmpeg/ffprobe, \"_i\"/\"_o\" can be appended to the prefix optionally followed by a number to pass the argument before the specified input/output file, e.g. --ppa \"Merger+ffmpeg_i1:-v quiet\". You can use this option multiple times to give different arguments to different postprocessors.",
-					"uid": "postprocessor_args"
+					"uid": "postprocessor_args",
+					"unsafe": true
 				},
 				"keep_video": {
 					"type": "boolean",
@@ -3973,7 +3998,8 @@
 					"type": "string",
 					"title": "FFmpegLocation",
 					"description": "Location of the ffmpeg binary; either the path to the binary or its containing directory",
-					"uid": "ffmpeg_location"
+					"uid": "ffmpeg_location",
+					"unsafe": true
 				},
 				"exec": {
 					"items": {
@@ -3982,7 +4008,8 @@
 					"type": "array",
 					"title": "Exec",
 					"description": "Execute a command, optionally prefixed with when to execute it, separated by a \":\". Supported values of \"WHEN\" are the same as that of --use-postprocessor (default: after_move). The same syntax as the output template can be used to pass any field as arguments to the command; however, for security reasons the only allowed conversions are: \"i\"/\"d\" (signed integer decimal), \"f\" (floating-point decimal) and \"q\" (shell-quoted). If no fields are passed, %(filepath,_filename|)q is appended to the end of the command. This option can be used multiple times",
-					"uid": "exec_cmd"
+					"uid": "exec_cmd",
+					"unsafe": true
 				},
 				"no_exec": {
 					"type": "boolean",
@@ -3996,7 +4023,8 @@
 					},
 					"type": "array",
 					"title": "ExecBeforeDownload",
-					"uid": "exec_before_dl_cmd"
+					"uid": "exec_before_dl_cmd",
+					"unsafe": true
 				},
 				"no_exec_before_download": {
 					"type": "boolean",
@@ -4061,7 +4089,8 @@
 					"type": "array",
 					"title": "UsePostProcessor",
 					"description": "The (case-sensitive) name of plugin postprocessors to be enabled, and (optionally) arguments to be passed to it, separated by a colon \":\". ARGS are a semicolon \";\" delimited list of NAME=VALUE. The \"when\" argument determines when the postprocessor is invoked. It can be one of \"pre_process\" (after video extraction), \"after_filter\" (after video passes filter), \"video\" (after --format; before --print/--output), \"before_dl\" (before each video download), \"post_process\" (after each video download; default), \"after_move\" (after moving the video file to its final location), \"after_video\" (after downloading and processing all formats of a video), or \"playlist\" (at end of playlist). This option can be used multiple times to add different postprocessors",
-					"uid": "add_postprocessors"
+					"uid": "add_postprocessors",
+					"unsafe": true
 				}
 			},
 			"additionalProperties": false,
@@ -4097,7 +4126,8 @@
 					"type": "string",
 					"title": "SponsorblockAPI",
 					"description": "SponsorBlock API location, defaults to https://sponsor.ajay.app",
-					"uid": "sponsorblock_api"
+					"uid": "sponsorblock_api",
+					"unsafe": true
 				}
 			},
 			"additionalProperties": false,
@@ -4471,7 +4501,8 @@
 					"type": "array",
 					"title": "PrintToFile",
 					"description": "Append given template to the file. The values of WHEN and TEMPLATE are the same as that of --print. FILE uses the same syntax as the output template. This option can be used multiple times",
-					"uid": "print_to_file"
+					"uid": "print_to_file",
+					"unsafe": true
 				},
 				"get_url": {
 					"type": "boolean",
@@ -5222,7 +5253,8 @@
 					"type": "string",
 					"title": "DownloadArchive",
 					"description": "Download only videos not listed in the archive file. Record the IDs of all downloaded videos in it",
-					"uid": "download_archive"
+					"uid": "download_archive",
+					"unsafe": true
 				},
 				"no_download_archive": {
 					"type": "boolean",
@@ -5293,7 +5325,8 @@
 					"type": "boolean",
 					"title": "NoCheckCertificates",
 					"description": "Suppress HTTPS certificate validation",
-					"uid": "no_check_certificate"
+					"uid": "no_check_certificate",
+					"unsafe": true
 				},
 				"prefer_insecure": {
 					"type": "boolean",
@@ -5446,6 +5479,10 @@
 				"no_override": {
 					"type": "boolean",
 					"description": "NoOverride is true if the option should not override other flags with the same ID."
+				},
+				"unsafe": {
+					"type": "string",
+					"description": "Unsafe contains the reason the option is known to be unsafe to set from\nuntrusted input (e.g. it can run commands, or read/write arbitrary files).\nEmpty if the option isn't known to be unsafe, which doesn't guarantee that\nit's safe."
 				}
 			},
 			"additionalProperties": false,

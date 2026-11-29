@@ -1891,6 +1891,7 @@ var (
 		Type:           "string",
 		LongFlags:      []string{"--config-locations"},
 		NArgs:          1,
+		Unsafe:         "loads additional options from arbitrary files",
 	}
 	optionPluginDirs = &Option{
 		ID:             "plugin_dirs",
@@ -1906,6 +1907,7 @@ var (
 		Type:           "string",
 		LongFlags:      []string{"--plugin-dirs"},
 		NArgs:          1,
+		Unsafe:         "loads plugins (Python code) from arbitrary directories",
 	}
 	optionNoPluginDirs = &Option{
 		ID:             "plugin_dirs",
@@ -1934,6 +1936,7 @@ var (
 		LongFlags:      []string{"--js-runtimes"},
 		NArgs:          1,
 		NoOverride:     true,
+		Unsafe:         "runs an arbitrary JavaScript runtime binary",
 	}
 	optionNoJsRuntimes = &Option{
 		ID:             "js_runtimes",
@@ -1962,6 +1965,7 @@ var (
 		Type:           "string",
 		LongFlags:      []string{"--remote-components"},
 		NArgs:          1,
+		Unsafe:         "allows fetching remote components which are executed",
 	}
 	optionNoRemoteComponents = &Option{
 		ID:             "remote_components",
@@ -2153,6 +2157,7 @@ var (
 		Type:           "string",
 		LongFlags:      []string{"--proxy"},
 		NArgs:          1,
+		Unsafe:         "sends traffic (including cookies and credentials) through an arbitrary proxy",
 	}
 	optionSocketTimeout = &Option{
 		ID:             "socket_timeout",
@@ -2248,6 +2253,7 @@ var (
 		Help:           "Enable file:// URLs. This is disabled by default for security reasons.",
 		Type:           "bool",
 		LongFlags:      []string{"--enable-file-urls"},
+		Unsafe:         "allows reading arbitrary local files through file:// URLs",
 	}
 	optionGeoVerificationProxy = &Option{
 		ID:             "geo_verification_proxy",
@@ -2263,6 +2269,7 @@ var (
 		Type:           "string",
 		LongFlags:      []string{"--geo-verification-proxy"},
 		NArgs:          1,
+		Unsafe:         "sends traffic through an arbitrary proxy",
 	}
 	optionXFF = &Option{
 		ID:             "geo_bypass",
@@ -2631,6 +2638,7 @@ var (
 		Type:           "string",
 		LongFlags:      []string{"--download-archive"},
 		NArgs:          1,
+		Unsafe:         "writes to arbitrary files",
 	}
 	optionNoDownloadArchive = &Option{
 		ID:             "download_archive",
@@ -3086,6 +3094,7 @@ var (
 		Type:           "string",
 		LongFlags:      []string{"--downloader", "--external-downloader"},
 		NArgs:          1,
+		Unsafe:         "runs an arbitrary external downloader binary",
 	}
 	optionDownloaderArgs = &Option{
 		ID:             "external_downloader_args",
@@ -3101,6 +3110,7 @@ var (
 		Type:           "string",
 		LongFlags:      []string{"--downloader-args", "--external-downloader-args"},
 		NArgs:          1,
+		Unsafe:         "passes arbitrary arguments to external downloaders, which can run commands",
 	}
 	optionBatchFile = &Option{
 		ID:             "batchfile",
@@ -3117,6 +3127,7 @@ var (
 		LongFlags:      []string{"--batch-file"},
 		ShortFlags:     []string{"-a"},
 		NArgs:          1,
+		Unsafe:         "reads arbitrary files",
 	}
 	optionNoBatchFile = &Option{
 		ID:             "batchfile",
@@ -3158,6 +3169,7 @@ var (
 		LongFlags:      []string{"--paths"},
 		ShortFlags:     []string{"-P"},
 		NArgs:          1,
+		Unsafe:         "writes files to arbitrary paths",
 	}
 	optionOutput = &Option{
 		ID:             "outtmpl",
@@ -3180,6 +3192,7 @@ var (
 		LongFlags:   []string{"--output"},
 		ShortFlags:  []string{"-o"},
 		NArgs:       1,
+		Unsafe:      "writes files to arbitrary paths",
 	}
 	optionOutputNaPlaceholder = &Option{
 		ID:             "outtmpl_na_placeholder",
@@ -3195,6 +3208,7 @@ var (
 		Type:           "string",
 		LongFlags:      []string{"--output-na-placeholder"},
 		NArgs:          1,
+		Unsafe:         "can inject path components (e.g. \"..\") into output paths",
 	}
 	optionAutoNumberSize = &Option{
 		ID:             "autonumber_size",
@@ -3535,6 +3549,7 @@ var (
 		Type:           "string",
 		LongFlags:      []string{"--load-info-json"},
 		NArgs:          1,
+		Unsafe:         "reads arbitrary files",
 	}
 	optionCookies = &Option{
 		ID:             "cookiefile",
@@ -3550,6 +3565,7 @@ var (
 		Type:           "string",
 		LongFlags:      []string{"--cookies"},
 		NArgs:          1,
+		Unsafe:         "reads from and writes to arbitrary files",
 	}
 	optionNoCookies = &Option{
 		ID:             "cookiefile",
@@ -3578,6 +3594,7 @@ var (
 		Type:           "string",
 		LongFlags:      []string{"--cookies-from-browser"},
 		NArgs:          1,
+		Unsafe:         "uses cookies from browsers on the host",
 	}
 	optionNoCookiesFromBrowser = &Option{
 		ID:             "cookiesfrombrowser",
@@ -3605,6 +3622,7 @@ var (
 		Type:           "string",
 		LongFlags:      []string{"--cache-dir"},
 		NArgs:          1,
+		Unsafe:         "writes to arbitrary directories",
 	}
 	optionNoCacheDir = &Option{
 		ID:             "cachedir",
@@ -3629,6 +3647,7 @@ var (
 		Help:           "Delete all filesystem cache files",
 		Type:           "bool",
 		LongFlags:      []string{"--rm-cache-dir"},
+		Unsafe:         "deletes the cache directory",
 	}
 	optionWriteThumbnail = &Option{
 		ID:             "writethumbnail",
@@ -3855,6 +3874,7 @@ var (
 		Type:           "string",
 		LongFlags:      []string{"--print-to-file"},
 		NArgs:          2,
+		Unsafe:         "writes to arbitrary files",
 	}
 	optionGetURL = &Option{
 		ID:             "geturl",
@@ -4183,6 +4203,7 @@ var (
 		Help:           "Suppress HTTPS certificate validation",
 		Type:           "bool",
 		LongFlags:      []string{"--no-check-certificates"},
+		Unsafe:         "disables TLS certificate validation",
 	}
 	optionPreferInsecure = &Option{
 		ID:             "prefer_insecure",
@@ -4769,6 +4790,7 @@ var (
 		Type:           "string",
 		LongFlags:      []string{"--netrc-location"},
 		NArgs:          1,
+		Unsafe:         "reads credentials from arbitrary files",
 	}
 	optionNetrcCmd = &Option{
 		ID:             "netrc_cmd",
@@ -4784,6 +4806,7 @@ var (
 		Type:           "string",
 		LongFlags:      []string{"--netrc-cmd"},
 		NArgs:          1,
+		Unsafe:         "runs arbitrary commands",
 	}
 	optionVideoPassword = &Option{
 		ID:             "videopassword",
@@ -4871,6 +4894,7 @@ var (
 		Type:           "string",
 		LongFlags:      []string{"--client-certificate"},
 		NArgs:          1,
+		Unsafe:         "reads arbitrary files, and uses them as client certificates",
 	}
 	optionClientCertificateKey = &Option{
 		ID:             "client_certificate_key",
@@ -4886,6 +4910,7 @@ var (
 		Type:           "string",
 		LongFlags:      []string{"--client-certificate-key"},
 		NArgs:          1,
+		Unsafe:         "reads arbitrary files, and uses them as client certificate keys",
 	}
 	optionClientCertificatePassword = &Option{
 		ID:             "client_certificate_password",
@@ -4989,6 +5014,7 @@ var (
 		Type:           "string",
 		LongFlags:      []string{"--postprocessor-args", "--ppa"},
 		NArgs:          1,
+		Unsafe:         "passes arbitrary arguments to post-processors (e.g. ffmpeg), which can read and write arbitrary files",
 	}
 	optionKeepVideo = &Option{
 		ID:             "keepvideo",
@@ -5289,6 +5315,7 @@ var (
 		Type:           "string",
 		LongFlags:      []string{"--ffmpeg-location"},
 		NArgs:          1,
+		Unsafe:         "runs an arbitrary ffmpeg binary",
 	}
 	optionExec = &Option{
 		ID:             "exec_cmd",
@@ -5304,6 +5331,7 @@ var (
 		Type:           "string",
 		LongFlags:      []string{"--exec"},
 		NArgs:          1,
+		Unsafe:         "runs arbitrary commands",
 	}
 	optionNoExec = &Option{
 		ID:             "exec_cmd",
@@ -5332,6 +5360,7 @@ var (
 		Type:           "string",
 		LongFlags:      []string{"--exec-before-download"},
 		NArgs:          1,
+		Unsafe:         "runs arbitrary commands",
 	}
 	optionNoExecBeforeDownload = &Option{
 		ID:             "exec_before_dl_cmd",
@@ -5471,6 +5500,7 @@ var (
 		Type:           "string",
 		LongFlags:      []string{"--use-postprocessor"},
 		NArgs:          1,
+		Unsafe:         "enables plugin post-processors with arbitrary arguments",
 	}
 	optionSponsorblockMark = &Option{
 		ID:             "sponsorblock_mark",
@@ -5543,6 +5573,7 @@ var (
 		Type:           "string",
 		LongFlags:      []string{"--sponsorblock-api"},
 		NArgs:          1,
+		Unsafe:         "sends requests to an arbitrary URL",
 	}
 	optionExtractorRetries = &Option{
 		ID:             "extractor_retries",

@@ -40,11 +40,11 @@ type OptionData struct {
 	Extractors   []Extractor          `json:"extractors"`
 }
 
-// StalePolicies returns generator policy entries that do not match the
-// exported yt-dlp option data.
-func (c *OptionData) StalePolicies() (stale []string) {
-	flags := make(map[string]struct{})
-	ids := make(map[string]struct{})
+// inventory returns every flag (short and long) and option ID in the exported
+// yt-dlp option data.
+func (c *OptionData) inventory() (flags, ids map[string]struct{}) {
+	flags = make(map[string]struct{})
+	ids = make(map[string]struct{})
 	for _, group := range c.OptionGroups {
 		for _, option := range group.Options {
 			if option.ID != "" {
@@ -55,6 +55,13 @@ func (c *OptionData) StalePolicies() (stale []string) {
 			}
 		}
 	}
+	return flags, ids
+}
+
+// StalePolicies returns generator policy entries that do not match the
+// exported yt-dlp option data.
+func (c *OptionData) StalePolicies() (stale []string) {
+	flags, ids := c.inventory()
 
 	addIfMissing := func(kind, value string, found bool) {
 		if !found {
@@ -87,6 +94,21 @@ func (c *OptionData) StalePolicies() (stale []string) {
 	for _, id := range noOverrideIDs {
 		_, found := ids[id]
 		addIfMissing("no-override ID", id, found)
+	}
+
+	sort.Strings(stale)
+	return stale
+}
+
+// StaleUnsafeFlags returns [knownUnsafeFlags] entries that do not match any
+// exported yt-dlp flag. Unlike [OptionData.StalePolicies], these are only
+// warnings, as a stale entry doesn't affect the generated code.
+func (c *OptionData) StaleUnsafeFlags() (stale []string) {
+	flags, _ := c.inventory()
+	for flag := range knownUnsafeFlags {
+		if _, found := flags[flag]; !found {
+			stale = append(stale, flag)
+		}
 	}
 
 	sort.Strings(stale)
@@ -166,6 +188,7 @@ type Option struct {
 	DeprecatedAliases []OptionDeprecation `json:"-"`               // deprecated aliases for the option.
 	URLs              []OptionURL         `json:"-"`               // if the option has any links to the documentation.
 	AllowsMultiple    bool                `json:"allows_multiple"` // if the option allows being invoked multiple times.
+	Unsafe            string              `json:"-"`               // if the option is unsafe to set from untrusted input, this will be the reason.
 
 	// Command data fields.
 	ID           string   `json:"id"`
@@ -233,6 +256,13 @@ func (o *Option) Generate(parent *OptionGroup) {
 
 	if slices.Contains(noOverrideIDs, o.ID) {
 		o.NoOverride = true
+	}
+
+	for _, flag := range o.AllFlags {
+		if reason, ok := knownUnsafeFlags[flag]; ok {
+			o.Unsafe = reason
+			break
+		}
 	}
 
 	switch o.Type {

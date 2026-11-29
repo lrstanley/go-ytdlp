@@ -99,7 +99,88 @@ func (f *FlagConfig) Validate() error {
 	return nil
 }
 
-func (f *FlagConfig) ToFlags() (flags Flags) {
+// unsafeFlags maps flags which are known to be unsafe to set from untrusted input,
+// to their JSON path and the reason. See [FlagConfig.ValidateUntrusted].
+var unsafeFlags = map[string]struct{ jsonPath, reason string }{
+	"--config-locations":       {"general.config_locations", "loads additional options from arbitrary files"},
+	"--plugin-dirs":            {"general.plugin_dirs", "loads plugins (Python code) from arbitrary directories"},
+	"--js-runtimes":            {"general.js_runtimes", "runs an arbitrary JavaScript runtime binary"},
+	"--remote-components":      {"general.remote_components", "allows fetching remote components which are executed"},
+	"--proxy":                  {"network.proxy", "sends traffic (including cookies and credentials) through an arbitrary proxy"},
+	"--enable-file-urls":       {"network.enable_file_urls", "allows reading arbitrary local files through file:// URLs"},
+	"--geo-verification-proxy": {"geo_restriction.geo_verification_proxy", "sends traffic through an arbitrary proxy"},
+	"--download-archive":       {"video_selection.download_archive", "writes to arbitrary files"},
+	"--downloader":             {"download.downloader", "runs an arbitrary external downloader binary"},
+	"--downloader-args":        {"download.downloader_args", "passes arbitrary arguments to external downloaders, which can run commands"},
+	"--batch-file":             {"filesystem.batch_file", "reads arbitrary files"},
+	"--paths":                  {"filesystem.paths", "writes files to arbitrary paths"},
+	"--output":                 {"filesystem.output", "writes files to arbitrary paths"},
+	"--output-na-placeholder":  {"filesystem.output_na_placeholder", "can inject path components (e.g. \"..\") into output paths"},
+	"--load-info-json":         {"filesystem.load_info_json", "reads arbitrary files"},
+	"--cookies":                {"filesystem.cookies", "reads from and writes to arbitrary files"},
+	"--cookies-from-browser":   {"filesystem.cookies_from_browser", "uses cookies from browsers on the host"},
+	"--cache-dir":              {"filesystem.cache_dir", "writes to arbitrary directories"},
+	"--rm-cache-dir":           {"filesystem.rm_cache_dir", "deletes the cache directory"},
+	"--print-to-file":          {"verbosity_simulation.print_to_file", "writes to arbitrary files"},
+	"--no-check-certificates":  {"workarounds.no_check_certificates", "disables TLS certificate validation"},
+	"--netrc-location":         {"authentication.netrc_location", "reads credentials from arbitrary files"},
+	"--netrc-cmd":              {"authentication.netrc_cmd", "runs arbitrary commands"},
+	"--client-certificate":     {"authentication.client_certificate", "reads arbitrary files, and uses them as client certificates"},
+	"--client-certificate-key": {"authentication.client_certificate_key", "reads arbitrary files, and uses them as client certificate keys"},
+	"--postprocessor-args":     {"post_processing.postprocessor_args", "passes arbitrary arguments to post-processors (e.g. ffmpeg), which can read and write arbitrary files"},
+	"--ffmpeg-location":        {"post_processing.ffmpeg_location", "runs an arbitrary ffmpeg binary"},
+	"--exec":                   {"post_processing.exec", "runs arbitrary commands"},
+	"--exec-before-download":   {"post_processing.exec_before_download", "runs arbitrary commands"},
+	"--use-postprocessor":      {"post_processing.use_postprocessor", "enables plugin post-processors with arbitrary arguments"},
+	"--sponsorblock-api":       {"sponsor_block.sponsorblock_api", "sends requests to an arbitrary URL"},
+}
+
+// ValidateUntrusted is like [FlagConfig.Validate], but also returns an error for
+// each flag that is set, and is known to be unsafe to set from untrusted input
+// (e.g. JSON from an HTTP request). This includes flags which can run commands,
+// load plugins or config files, read or write arbitrary files, or redirect
+// network traffic. These errors are returned as a single
+// [ErrMultipleJSONParsingFlags], and each wraps [ErrUnsafeFlag].
+//
+// Call this on the untrusted flag config, before merging it with any flags you
+// set yourself (e.g. an output path), and before using it in a [Command] (which
+// may add flags of its own, like --js-runtimes).
+//
+// This is a best-effort deny-list, and it may not include flags added in newer
+// yt-dlp versions. When possible, only accept an allow-listed set of flags from
+// untrusted input instead. The reason each flag is considered unsafe is
+// available through the optiondata package.
+func (f *FlagConfig) ValidateUntrusted() error {
+	if err := f.Validate(); err != nil {
+		return err
+	}
+
+	// Check the flags that would be passed to yt-dlp (before de-duplication), so
+	// this can't diverge from what is actually set.
+	var errs []*ErrJSONParsingFlag
+	seen := make(map[string]struct{})
+	for _, flag := range f.groupFlags() {
+		entry, ok := unsafeFlags[flag.Flag]
+		if _, dup := seen[flag.Flag]; !ok || dup {
+			continue
+		}
+		seen[flag.Flag] = struct{}{}
+		errs = append(errs, &ErrJSONParsingFlag{
+			JSONPath: entry.jsonPath,
+			Flag:     flag.Flag,
+			ID:       flag.ID,
+			Err:      fmt.Errorf("%w: %s", ErrUnsafeFlag, entry.reason),
+		})
+	}
+
+	if len(errs) > 0 {
+		return &ErrMultipleJSONParsingFlags{Errors: errs}
+	}
+	return nil
+}
+
+// groupFlags returns the flags from all groups, before de-duplication.
+func (f *FlagConfig) groupFlags() (flags Flags) {
 	flags = append(flags, f.General.ToFlags()...)
 	flags = append(flags, f.Network.ToFlags()...)
 	flags = append(flags, f.GeoRestriction.ToFlags()...)
@@ -116,6 +197,11 @@ func (f *FlagConfig) ToFlags() (flags Flags) {
 	flags = append(flags, f.PostProcessing.ToFlags()...)
 	flags = append(flags, f.SponsorBlock.ToFlags()...)
 	flags = append(flags, f.Extractor.ToFlags()...)
+	return flags
+}
+
+func (f *FlagConfig) ToFlags() (flags Flags) {
+	flags = f.groupFlags()
 
 	// Deduplicate flags by their ID, where only the last one is kept.
 	if len(flags) > 1 {
@@ -170,11 +256,11 @@ type FlagsGeneral struct {
 	NoConfigLocations *bool `json:"no_config_locations,omitempty" id:"config_locations" jsonschema:"title=NoConfigLocations" jsonschema_extras:"uid=config_locations" jsonschema_description:"Do not load any custom configuration files (default). When given inside a configuration file, ignore all previous --config-locations defined in the current file"`
 	// Location of the main configuration file; either the path to the config or its containing
 	// directory ("-" for stdin). Can be used multiple times and inside other configuration files
-	ConfigLocations []string `json:"config_locations,omitempty" id:"config_locations" jsonschema:"title=ConfigLocations" jsonschema_extras:"uid=config_locations" jsonschema_description:"Location of the main configuration file; either the path to the config or its containing directory (\"-\" for stdin). Can be used multiple times and inside other configuration files"`
+	ConfigLocations []string `json:"config_locations,omitempty" id:"config_locations" jsonschema:"title=ConfigLocations" jsonschema_extras:"uid=config_locations,unsafe=true" jsonschema_description:"Location of the main configuration file; either the path to the config or its containing directory (\"-\" for stdin). Can be used multiple times and inside other configuration files"`
 	// Path to an additional directory to search for plugins. This option can be used multiple
 	// times to add multiple directories. Use "default" to search the default plugin directories
 	// (default)
-	PluginDirs []string `json:"plugin_dirs,omitempty" id:"plugin_dirs" jsonschema:"title=PluginDirs" jsonschema_extras:"uid=plugin_dirs" jsonschema_description:"Path to an additional directory to search for plugins. This option can be used multiple times to add multiple directories. Use \"default\" to search the default plugin directories (default)"`
+	PluginDirs []string `json:"plugin_dirs,omitempty" id:"plugin_dirs" jsonschema:"title=PluginDirs" jsonschema_extras:"uid=plugin_dirs,unsafe=true" jsonschema_description:"Path to an additional directory to search for plugins. This option can be used multiple times to add multiple directories. Use \"default\" to search the default plugin directories (default)"`
 	// Clear plugin directories to search, including defaults and those provided by previous
 	// --plugin-dirs
 	NoPluginDirs *bool `json:"no_plugin_dirs,omitempty" id:"plugin_dirs" jsonschema:"title=NoPluginDirs" jsonschema_extras:"uid=plugin_dirs" jsonschema_description:"Clear plugin directories to search, including defaults and those provided by previous --plugin-dirs"`
@@ -185,7 +271,7 @@ type FlagsGeneral struct {
 	// highest priority runtime that is both enabled and available will be used. In order to use
 	// a lower priority runtime when "deno" is available, --no-js-runtimes needs to be passed
 	// before enabling other runtimes
-	JsRuntimes []string `json:"js_runtimes,omitempty" id:"js_runtimes" jsonschema:"title=JsRuntimes" jsonschema_extras:"uid=js_runtimes" jsonschema_description:"Additional JavaScript runtime to enable, with an optional location for the runtime (either the path to the binary or its containing directory). This option can be used multiple times to enable multiple runtimes. Supported runtimes are (in order of priority, from highest to lowest): deno, node, quickjs, bun. Only \"deno\" is enabled by default. The highest priority runtime that is both enabled and available will be used. In order to use a lower priority runtime when \"deno\" is available, --no-js-runtimes needs to be passed before enabling other runtimes"`
+	JsRuntimes []string `json:"js_runtimes,omitempty" id:"js_runtimes" jsonschema:"title=JsRuntimes" jsonschema_extras:"uid=js_runtimes,unsafe=true" jsonschema_description:"Additional JavaScript runtime to enable, with an optional location for the runtime (either the path to the binary or its containing directory). This option can be used multiple times to enable multiple runtimes. Supported runtimes are (in order of priority, from highest to lowest): deno, node, quickjs, bun. Only \"deno\" is enabled by default. The highest priority runtime that is both enabled and available will be used. In order to use a lower priority runtime when \"deno\" is available, --no-js-runtimes needs to be passed before enabling other runtimes"`
 	// Clear JavaScript runtimes to enable, including defaults and those provided by previous
 	// --js-runtimes
 	NoJsRuntimes *bool `json:"no_js_runtimes,omitempty" id:"js_runtimes" jsonschema:"title=NoJsRuntimes" jsonschema_extras:"uid=js_runtimes" jsonschema_description:"Clear JavaScript runtimes to enable, including defaults and those provided by previous --js-runtimes"`
@@ -195,7 +281,7 @@ type FlagsGeneral struct {
 	// components. Supported values: ejs:npm (external JavaScript components from npm),
 	// ejs:github (external JavaScript components from yt-dlp-ejs GitHub). By default, no remote
 	// components are allowed
-	RemoteComponents []string `json:"remote_components,omitempty" id:"remote_components" jsonschema:"title=RemoteComponents" jsonschema_extras:"uid=remote_components" jsonschema_description:"Remote components to allow yt-dlp to fetch when required. This option is currently not needed if you are using an official executable or have the requisite version of the yt-dlp-ejs package installed. You can use this option multiple times to allow multiple components. Supported values: ejs:npm (external JavaScript components from npm), ejs:github (external JavaScript components from yt-dlp-ejs GitHub). By default, no remote components are allowed"`
+	RemoteComponents []string `json:"remote_components,omitempty" id:"remote_components" jsonschema:"title=RemoteComponents" jsonschema_extras:"uid=remote_components,unsafe=true" jsonschema_description:"Remote components to allow yt-dlp to fetch when required. This option is currently not needed if you are using an official executable or have the requisite version of the yt-dlp-ejs package installed. You can use this option multiple times to allow multiple components. Supported values: ejs:npm (external JavaScript components from npm), ejs:github (external JavaScript components from yt-dlp-ejs GitHub). By default, no remote components are allowed"`
 	// Disallow fetching of all remote components, including any previously allowed by
 	// --remote-components or defaults.
 	NoRemoteComponents *bool `json:"no_remote_components,omitempty" id:"remote_components" jsonschema:"title=NoRemoteComponents" jsonschema_extras:"uid=remote_components" jsonschema_description:"Disallow fetching of all remote components, including any previously allowed by --remote-components or defaults."`
@@ -357,7 +443,7 @@ type FlagsNetwork struct {
 	// Use the specified HTTP/HTTPS/SOCKS proxy. To enable SOCKS proxy, specify a proper scheme,
 	// e.g. socks5://user:pass@127.0.0.1:1080/. Pass in an empty string (--proxy "") for direct
 	// connection
-	Proxy *string `json:"proxy,omitempty" id:"proxy" jsonschema:"title=Proxy" jsonschema_extras:"uid=proxy" jsonschema_description:"Use the specified HTTP/HTTPS/SOCKS proxy. To enable SOCKS proxy, specify a proper scheme, e.g. socks5://user:pass@127.0.0.1:1080/. Pass in an empty string (--proxy \"\") for direct connection"`
+	Proxy *string `json:"proxy,omitempty" id:"proxy" jsonschema:"title=Proxy" jsonschema_extras:"uid=proxy,unsafe=true" jsonschema_description:"Use the specified HTTP/HTTPS/SOCKS proxy. To enable SOCKS proxy, specify a proper scheme, e.g. socks5://user:pass@127.0.0.1:1080/. Pass in an empty string (--proxy \"\") for direct connection"`
 	// Time to wait before giving up, in seconds
 	SocketTimeout *float64 `json:"socket_timeout,omitempty" id:"socket_timeout" jsonschema:"title=SocketTimeout" jsonschema_extras:"uid=socket_timeout" jsonschema_description:"Time to wait before giving up, in seconds"`
 	// Client-side IP address to bind to
@@ -373,7 +459,7 @@ type FlagsNetwork struct {
 	// Make all connections via IPv6
 	ForceIPv6 *bool `json:"force_ipv_6,omitempty" id:"source_address" jsonschema:"title=ForceIPv6" jsonschema_extras:"uid=source_address" jsonschema_description:"Make all connections via IPv6"`
 	// Enable file:// URLs. This is disabled by default for security reasons.
-	EnableFileURLs *bool `json:"enable_file_urls,omitempty" id:"enable_file_urls" jsonschema:"title=EnableFileURLs" jsonschema_extras:"uid=enable_file_urls" jsonschema_description:"Enable file:// URLs. This is disabled by default for security reasons."`
+	EnableFileURLs *bool `json:"enable_file_urls,omitempty" id:"enable_file_urls" jsonschema:"title=EnableFileURLs" jsonschema_extras:"uid=enable_file_urls,unsafe=true" jsonschema_description:"Enable file:// URLs. This is disabled by default for security reasons."`
 }
 
 // Validate ensures all flags have appropriate values. If there are validation-specific
@@ -439,7 +525,7 @@ type FlagsGeoRestriction struct {
 	// Use this proxy to verify the IP address for some geo-restricted sites. The default proxy
 	// specified by --proxy (or none, if the option is not present) is used for the actual
 	// downloading
-	GeoVerificationProxy *string `json:"geo_verification_proxy,omitempty" id:"geo_verification_proxy" jsonschema:"title=GeoVerificationProxy" jsonschema_extras:"uid=geo_verification_proxy" jsonschema_description:"Use this proxy to verify the IP address for some geo-restricted sites. The default proxy specified by --proxy (or none, if the option is not present) is used for the actual downloading"`
+	GeoVerificationProxy *string `json:"geo_verification_proxy,omitempty" id:"geo_verification_proxy" jsonschema:"title=GeoVerificationProxy" jsonschema_extras:"uid=geo_verification_proxy,unsafe=true" jsonschema_description:"Use this proxy to verify the IP address for some geo-restricted sites. The default proxy specified by --proxy (or none, if the option is not present) is used for the actual downloading"`
 	// How to fake X-Forwarded-For HTTP header to try bypassing geographic restriction. One of
 	// "default" (only when known to be useful), "never", an IP block in CIDR notation, or a
 	// two-letter ISO 3166-2 country code
@@ -555,7 +641,7 @@ type FlagsVideoSelection struct {
 	AgeLimit *int `json:"age_limit,omitempty" id:"age_limit" jsonschema:"title=AgeLimit" jsonschema_extras:"uid=age_limit" jsonschema_description:"Download only videos suitable for the given age"`
 	// Download only videos not listed in the archive file. Record the IDs of all downloaded
 	// videos in it
-	DownloadArchive *string `json:"download_archive,omitempty" id:"download_archive" jsonschema:"title=DownloadArchive" jsonschema_extras:"uid=download_archive" jsonschema_description:"Download only videos not listed in the archive file. Record the IDs of all downloaded videos in it"`
+	DownloadArchive *string `json:"download_archive,omitempty" id:"download_archive" jsonschema:"title=DownloadArchive" jsonschema_extras:"uid=download_archive,unsafe=true" jsonschema_description:"Download only videos not listed in the archive file. Record the IDs of all downloaded videos in it"`
 	// Do not use archive file (default)
 	NoDownloadArchive *bool `json:"no_download_archive,omitempty" id:"download_archive" jsonschema:"title=NoDownloadArchive" jsonschema_extras:"uid=download_archive" jsonschema_description:"Do not use archive file (default)"`
 	// Abort after downloading NUMBER files
@@ -763,12 +849,12 @@ type FlagsDownload struct {
 	// downloaders for different protocols. E.g. --downloader aria2c --downloader
 	// "dash,m3u8:native" will use aria2c for http/ftp downloads, and the native downloader for
 	// dash/m3u8 downloads
-	Downloader []string `json:"downloader,omitempty" id:"external_downloader" jsonschema:"title=Downloader" jsonschema_extras:"uid=external_downloader" jsonschema_description:"Name or path of the external downloader to use (optionally) prefixed by the protocols (http, ftp, m3u8, dash, rtmp) to use it for. Currently supports native, aria2c, axel, curl, ffmpeg, httpie, wget. You can use this option multiple times to set different downloaders for different protocols. E.g. --downloader aria2c --downloader \"dash,m3u8:native\" will use aria2c for http/ftp downloads, and the native downloader for dash/m3u8 downloads"`
+	Downloader []string `json:"downloader,omitempty" id:"external_downloader" jsonschema:"title=Downloader" jsonschema_extras:"uid=external_downloader,unsafe=true" jsonschema_description:"Name or path of the external downloader to use (optionally) prefixed by the protocols (http, ftp, m3u8, dash, rtmp) to use it for. Currently supports native, aria2c, axel, curl, ffmpeg, httpie, wget. You can use this option multiple times to set different downloaders for different protocols. E.g. --downloader aria2c --downloader \"dash,m3u8:native\" will use aria2c for http/ftp downloads, and the native downloader for dash/m3u8 downloads"`
 	// Give these arguments to the external downloader. Specify the downloader name and the
 	// arguments separated by a colon ":". For ffmpeg, arguments can be passed to different
 	// positions using the same syntax as --postprocessor-args. You can use this option multiple
 	// times to give different arguments to different downloaders
-	DownloaderArgs []string `json:"downloader_args,omitempty" id:"external_downloader_args" jsonschema:"title=DownloaderArgs" jsonschema_extras:"uid=external_downloader_args" jsonschema_description:"Give these arguments to the external downloader. Specify the downloader name and the arguments separated by a colon \":\". For ffmpeg, arguments can be passed to different positions using the same syntax as --postprocessor-args. You can use this option multiple times to give different arguments to different downloaders"`
+	DownloaderArgs []string `json:"downloader_args,omitempty" id:"external_downloader_args" jsonschema:"title=DownloaderArgs" jsonschema_extras:"uid=external_downloader_args,unsafe=true" jsonschema_description:"Give these arguments to the external downloader. Specify the downloader name and the arguments separated by a colon \":\". For ffmpeg, arguments can be passed to different positions using the same syntax as --postprocessor-args. You can use this option multiple times to give different arguments to different downloaders"`
 }
 
 // Validate ensures all flags have appropriate values. If there are validation-specific
@@ -890,7 +976,7 @@ func (g *FlagsDownload) ToFlags() (flags Flags) {
 type FlagsFilesystem struct {
 	// File containing URLs to download ("-" for stdin), one URL per line. Lines starting with
 	// "#", ";" or "]" are considered as comments and ignored
-	BatchFile *string `json:"batch_file,omitempty" id:"batchfile" jsonschema:"title=BatchFile" jsonschema_extras:"uid=batchfile" jsonschema_description:"File containing URLs to download (\"-\" for stdin), one URL per line. Lines starting with \"#\", \";\" or \"]\" are considered as comments and ignored"`
+	BatchFile *string `json:"batch_file,omitempty" id:"batchfile" jsonschema:"title=BatchFile" jsonschema_extras:"uid=batchfile,unsafe=true" jsonschema_description:"File containing URLs to download (\"-\" for stdin), one URL per line. Lines starting with \"#\", \";\" or \"]\" are considered as comments and ignored"`
 	// Do not read URLs from batch file (default)
 	NoBatchFile *bool `json:"no_batch_file,omitempty" id:"batchfile" jsonschema:"title=NoBatchFile" jsonschema_extras:"uid=batchfile" jsonschema_description:"Do not read URLs from batch file (default)"`
 	ID          *bool `json:"id,omitempty" id:"useid" jsonschema:"title=ID" jsonschema_extras:"uid=useid" jsonschema_description:""`
@@ -899,11 +985,11 @@ type FlagsFilesystem struct {
 	// can also provide "home" (default) and "temp" paths. All intermediary files are first
 	// downloaded to the temp path and then the final files are moved over to the home path after
 	// download is finished. This option is ignored if --output is an absolute path
-	Paths []string `json:"paths,omitempty" id:"paths" jsonschema:"title=Paths" jsonschema_extras:"uid=paths" jsonschema_description:"The paths where the files should be downloaded. Specify the type of file and the path separated by a colon \":\". All the same TYPES as --output are supported. Additionally, you can also provide \"home\" (default) and \"temp\" paths. All intermediary files are first downloaded to the temp path and then the final files are moved over to the home path after download is finished. This option is ignored if --output is an absolute path"`
+	Paths []string `json:"paths,omitempty" id:"paths" jsonschema:"title=Paths" jsonschema_extras:"uid=paths,unsafe=true" jsonschema_description:"The paths where the files should be downloaded. Specify the type of file and the path separated by a colon \":\". All the same TYPES as --output are supported. Additionally, you can also provide \"home\" (default) and \"temp\" paths. All intermediary files are first downloaded to the temp path and then the final files are moved over to the home path after download is finished. This option is ignored if --output is an absolute path"`
 	// Output filename template; see "OUTPUT TEMPLATE" for details
-	Output *string `json:"output,omitempty" id:"outtmpl" jsonschema:"title=Output" jsonschema_extras:"uid=outtmpl" jsonschema_description:"Output filename template; see \"OUTPUT TEMPLATE\" for details"`
+	Output *string `json:"output,omitempty" id:"outtmpl" jsonschema:"title=Output" jsonschema_extras:"uid=outtmpl,unsafe=true" jsonschema_description:"Output filename template; see \"OUTPUT TEMPLATE\" for details"`
 	// Placeholder for unavailable fields in --output (default: "NA")
-	OutputNaPlaceholder *string `json:"output_na_placeholder,omitempty" id:"outtmpl_na_placeholder" jsonschema:"title=OutputNaPlaceholder" jsonschema_extras:"uid=outtmpl_na_placeholder" jsonschema_description:"Placeholder for unavailable fields in --output (default: \"NA\")"`
+	OutputNaPlaceholder *string `json:"output_na_placeholder,omitempty" id:"outtmpl_na_placeholder" jsonschema:"title=OutputNaPlaceholder" jsonschema_extras:"uid=outtmpl_na_placeholder,unsafe=true" jsonschema_description:"Placeholder for unavailable fields in --output (default: \"NA\")"`
 	AutoNumberSize      *int    `json:"autonumber_size,omitempty" id:"autonumber_size" jsonschema:"title=AutoNumberSize" jsonschema_extras:"uid=autonumber_size" jsonschema_description:""`
 	AutoNumberStart     *int    `json:"autonumber_start,omitempty" id:"autonumber_start" jsonschema:"title=AutoNumberStart" jsonschema_extras:"uid=autonumber_start" jsonschema_description:""`
 	// Restrict filenames to only ASCII characters, and avoid "&" and spaces in filenames
@@ -958,9 +1044,9 @@ type FlagsFilesystem struct {
 	// Do not retrieve video comments unless the extraction is known to be quick
 	NoWriteComments *bool `json:"no_write_comments,omitempty" id:"getcomments" jsonschema:"title=NoWriteComments" jsonschema_extras:"uid=getcomments" jsonschema_description:"Do not retrieve video comments unless the extraction is known to be quick"`
 	// JSON file containing the video information (created with the "--write-info-json" option)
-	LoadInfoJSON *string `json:"load_info_json,omitempty" id:"load_info_filename" jsonschema:"title=LoadInfoJSON" jsonschema_extras:"uid=load_info_filename" jsonschema_description:"JSON file containing the video information (created with the \"--write-info-json\" option)"`
+	LoadInfoJSON *string `json:"load_info_json,omitempty" id:"load_info_filename" jsonschema:"title=LoadInfoJSON" jsonschema_extras:"uid=load_info_filename,unsafe=true" jsonschema_description:"JSON file containing the video information (created with the \"--write-info-json\" option)"`
 	// Netscape formatted file to read cookies from and dump cookie jar in
-	Cookies *string `json:"cookies,omitempty" id:"cookiefile" jsonschema:"title=Cookies" jsonschema_extras:"uid=cookiefile" jsonschema_description:"Netscape formatted file to read cookies from and dump cookie jar in"`
+	Cookies *string `json:"cookies,omitempty" id:"cookiefile" jsonschema:"title=Cookies" jsonschema_extras:"uid=cookiefile,unsafe=true" jsonschema_description:"Netscape formatted file to read cookies from and dump cookie jar in"`
 	// Do not read/dump cookies from/to file (default)
 	NoCookies *bool `json:"no_cookies,omitempty" id:"cookiefile" jsonschema:"title=NoCookies" jsonschema_extras:"uid=cookiefile" jsonschema_description:"Do not read/dump cookies from/to file (default)"`
 	// The name of the browser to load cookies from. Currently supported browsers are: brave,
@@ -970,16 +1056,16 @@ type FlagsFilesystem struct {
 	// with their respective separators. By default, all containers of the most recently accessed
 	// profile are used. Currently supported keyrings are: basictext, gnomekeyring, kwallet,
 	// kwallet5, kwallet6
-	CookiesFromBrowser *string `json:"cookies_from_browser,omitempty" id:"cookiesfrombrowser" jsonschema:"title=CookiesFromBrowser" jsonschema_extras:"uid=cookiesfrombrowser" jsonschema_description:"The name of the browser to load cookies from. Currently supported browsers are: brave, chrome, chromium, edge, firefox, opera, safari, vivaldi, whale. Optionally, the KEYRING used for decrypting Chromium cookies on Linux, the name/path of the PROFILE to load cookies from, and the CONTAINER name (if Firefox) (\"none\" for no container) can be given with their respective separators. By default, all containers of the most recently accessed profile are used. Currently supported keyrings are: basictext, gnomekeyring, kwallet, kwallet5, kwallet6"`
+	CookiesFromBrowser *string `json:"cookies_from_browser,omitempty" id:"cookiesfrombrowser" jsonschema:"title=CookiesFromBrowser" jsonschema_extras:"uid=cookiesfrombrowser,unsafe=true" jsonschema_description:"The name of the browser to load cookies from. Currently supported browsers are: brave, chrome, chromium, edge, firefox, opera, safari, vivaldi, whale. Optionally, the KEYRING used for decrypting Chromium cookies on Linux, the name/path of the PROFILE to load cookies from, and the CONTAINER name (if Firefox) (\"none\" for no container) can be given with their respective separators. By default, all containers of the most recently accessed profile are used. Currently supported keyrings are: basictext, gnomekeyring, kwallet, kwallet5, kwallet6"`
 	// Do not load cookies from browser (default)
 	NoCookiesFromBrowser *bool `json:"no_cookies_from_browser,omitempty" id:"cookiesfrombrowser" jsonschema:"title=NoCookiesFromBrowser" jsonschema_extras:"uid=cookiesfrombrowser" jsonschema_description:"Do not load cookies from browser (default)"`
 	// Location in the filesystem where yt-dlp can store some downloaded information (such as
 	// client ids and signatures) permanently. By default ${XDG_CACHE_HOME}/yt-dlp
-	CacheDir *string `json:"cache_dir,omitempty" id:"cachedir" jsonschema:"title=CacheDir" jsonschema_extras:"uid=cachedir" jsonschema_description:"Location in the filesystem where yt-dlp can store some downloaded information (such as client ids and signatures) permanently. By default ${XDG_CACHE_HOME}/yt-dlp"`
+	CacheDir *string `json:"cache_dir,omitempty" id:"cachedir" jsonschema:"title=CacheDir" jsonschema_extras:"uid=cachedir,unsafe=true" jsonschema_description:"Location in the filesystem where yt-dlp can store some downloaded information (such as client ids and signatures) permanently. By default ${XDG_CACHE_HOME}/yt-dlp"`
 	// Disable filesystem caching
 	NoCacheDir *bool `json:"no_cache_dir,omitempty" id:"cachedir" jsonschema:"title=NoCacheDir" jsonschema_extras:"uid=cachedir" jsonschema_description:"Disable filesystem caching"`
 	// Delete all filesystem cache files
-	RmCacheDir *bool `json:"rm_cache_dir,omitempty" id:"rm_cachedir" jsonschema:"title=RmCacheDir" jsonschema_extras:"uid=rm_cachedir" jsonschema_description:"Delete all filesystem cache files"`
+	RmCacheDir *bool `json:"rm_cache_dir,omitempty" id:"rm_cachedir" jsonschema:"title=RmCacheDir" jsonschema_extras:"uid=rm_cachedir,unsafe=true" jsonschema_description:"Delete all filesystem cache files"`
 }
 
 // Validate ensures all flags have appropriate values. If there are validation-specific
@@ -1280,7 +1366,7 @@ type FlagsVerbositySimulation struct {
 	// Append given template to the file. The values of WHEN and TEMPLATE are the same as that of
 	// --print. FILE uses the same syntax as the output template. This option can be used
 	// multiple times
-	PrintToFile    []*FlagPrintToFile `json:"print_to_file,omitempty" id:"print_to_file" jsonschema:"title=PrintToFile" jsonschema_extras:"uid=print_to_file" jsonschema_description:"Append given template to the file. The values of WHEN and TEMPLATE are the same as that of --print. FILE uses the same syntax as the output template. This option can be used multiple times"`
+	PrintToFile    []*FlagPrintToFile `json:"print_to_file,omitempty" id:"print_to_file" jsonschema:"title=PrintToFile" jsonschema_extras:"uid=print_to_file,unsafe=true" jsonschema_description:"Append given template to the file. The values of WHEN and TEMPLATE are the same as that of --print. FILE uses the same syntax as the output template. This option can be used multiple times"`
 	GetURL         *bool              `json:"get_url,omitempty" id:"geturl" jsonschema:"title=GetURL" jsonschema_extras:"uid=geturl" jsonschema_description:""`
 	GetTitle       *bool              `json:"get_title,omitempty" id:"gettitle" jsonschema:"title=GetTitle" jsonschema_extras:"uid=gettitle" jsonschema_description:""`
 	GetID          *bool              `json:"get_id,omitempty" id:"getid" jsonschema:"title=GetID" jsonschema_extras:"uid=getid" jsonschema_description:""`
@@ -1327,8 +1413,8 @@ type FlagsVerbositySimulation struct {
 }
 
 type FlagPrintToFile struct {
-	Template string `json:"template,omitempty" jsonschema:"title=PrintToFile" jsonschema_extras:"uid=print_to_file" jsonschema_description:"Append given template to the file. The values of WHEN and TEMPLATE are the same as that of --print. FILE uses the same syntax as the output template. This option can be used multiple times"`
-	File     string `json:"file,omitempty" jsonschema:"title=PrintToFile" jsonschema_extras:"uid=print_to_file" jsonschema_description:"Append given template to the file. The values of WHEN and TEMPLATE are the same as that of --print. FILE uses the same syntax as the output template. This option can be used multiple times"`
+	Template string `json:"template,omitempty" jsonschema:"title=PrintToFile" jsonschema_extras:"uid=print_to_file,unsafe=true" jsonschema_description:"Append given template to the file. The values of WHEN and TEMPLATE are the same as that of --print. FILE uses the same syntax as the output template. This option can be used multiple times"`
+	File     string `json:"file,omitempty" jsonschema:"title=PrintToFile" jsonschema_extras:"uid=print_to_file,unsafe=true" jsonschema_description:"Append given template to the file. The values of WHEN and TEMPLATE are the same as that of --print. FILE uses the same syntax as the output template. This option can be used multiple times"`
 }
 
 // Validate ensures all flags have appropriate values. If there are validation-specific
@@ -1469,7 +1555,7 @@ type FlagsWorkarounds struct {
 	// renegotiation
 	LegacyServerConnect *bool `json:"legacy_server_connect,omitempty" id:"legacy_server_connect" jsonschema:"title=LegacyServerConnect" jsonschema_extras:"uid=legacy_server_connect" jsonschema_description:"Explicitly allow HTTPS connection to servers that do not support RFC 5746 secure renegotiation"`
 	// Suppress HTTPS certificate validation
-	NoCheckCertificates *bool `json:"no_check_certificates,omitempty" id:"no_check_certificate" jsonschema:"title=NoCheckCertificates" jsonschema_extras:"uid=no_check_certificate" jsonschema_description:"Suppress HTTPS certificate validation"`
+	NoCheckCertificates *bool `json:"no_check_certificates,omitempty" id:"no_check_certificate" jsonschema:"title=NoCheckCertificates" jsonschema_extras:"uid=no_check_certificate,unsafe=true" jsonschema_description:"Suppress HTTPS certificate validation"`
 	// Use an unencrypted connection to retrieve information about the video
 	PreferInsecure *bool   `json:"prefer_insecure,omitempty" id:"prefer_insecure" jsonschema:"title=PreferInsecure" jsonschema_extras:"uid=prefer_insecure" jsonschema_description:"Use an unencrypted connection to retrieve information about the video"`
 	UserAgent      *string `json:"user_agent,omitempty" id:"user_agent" jsonschema:"title=UserAgent" jsonschema_extras:"uid=user_agent" jsonschema_description:""`
@@ -1782,9 +1868,9 @@ type FlagsAuthentication struct {
 	Netrc *bool `json:"netrc,omitempty" id:"usenetrc" jsonschema:"title=Netrc" jsonschema_extras:"uid=usenetrc" jsonschema_description:"Use .netrc authentication data"`
 	// Location of .netrc authentication data; either the path or its containing directory.
 	// Defaults to ~/.netrc
-	NetrcLocation *string `json:"netrc_location,omitempty" id:"netrc_location" jsonschema:"title=NetrcLocation" jsonschema_extras:"uid=netrc_location" jsonschema_description:"Location of .netrc authentication data; either the path or its containing directory. Defaults to ~/.netrc"`
+	NetrcLocation *string `json:"netrc_location,omitempty" id:"netrc_location" jsonschema:"title=NetrcLocation" jsonschema_extras:"uid=netrc_location,unsafe=true" jsonschema_description:"Location of .netrc authentication data; either the path or its containing directory. Defaults to ~/.netrc"`
 	// Command to execute to get the credentials for an extractor.
-	NetrcCmd *string `json:"netrc_cmd,omitempty" id:"netrc_cmd" jsonschema:"title=NetrcCmd" jsonschema_extras:"uid=netrc_cmd" jsonschema_description:"Command to execute to get the credentials for an extractor."`
+	NetrcCmd *string `json:"netrc_cmd,omitempty" id:"netrc_cmd" jsonschema:"title=NetrcCmd" jsonschema_extras:"uid=netrc_cmd,unsafe=true" jsonschema_description:"Command to execute to get the credentials for an extractor."`
 	// Video-specific password
 	VideoPassword *string `json:"video_password,omitempty" id:"videopassword" jsonschema:"title=VideoPassword" jsonschema_extras:"uid=videopassword" jsonschema_description:"Video-specific password"`
 	// Adobe Pass multiple-system operator (TV provider) identifier, use --ap-list-mso for a list
@@ -1798,9 +1884,9 @@ type FlagsAuthentication struct {
 	// List all supported multiple-system operators
 	ApListMSO *bool `json:"ap_list_mso,omitempty" id:"ap_list_mso" jsonschema:"title=ApListMSO" jsonschema_extras:"uid=ap_list_mso" jsonschema_description:"List all supported multiple-system operators"`
 	// Path to client certificate file in PEM format. May include the private key
-	ClientCertificate *string `json:"client_certificate,omitempty" id:"client_certificate" jsonschema:"title=ClientCertificate" jsonschema_extras:"uid=client_certificate" jsonschema_description:"Path to client certificate file in PEM format. May include the private key"`
+	ClientCertificate *string `json:"client_certificate,omitempty" id:"client_certificate" jsonschema:"title=ClientCertificate" jsonschema_extras:"uid=client_certificate,unsafe=true" jsonschema_description:"Path to client certificate file in PEM format. May include the private key"`
 	// Path to private key file for client certificate
-	ClientCertificateKey *string `json:"client_certificate_key,omitempty" id:"client_certificate_key" jsonschema:"title=ClientCertificateKey" jsonschema_extras:"uid=client_certificate_key" jsonschema_description:"Path to private key file for client certificate"`
+	ClientCertificateKey *string `json:"client_certificate_key,omitempty" id:"client_certificate_key" jsonschema:"title=ClientCertificateKey" jsonschema_extras:"uid=client_certificate_key,unsafe=true" jsonschema_description:"Path to private key file for client certificate"`
 	// Password for client certificate private key, if encrypted. If not provided, and the key is
 	// encrypted, yt-dlp will ask interactively
 	ClientCertificatePassword *string `json:"client_certificate_password,omitempty" id:"client_certificate_password" jsonschema:"title=ClientCertificatePassword" jsonschema_extras:"uid=client_certificate_password" jsonschema_description:"Password for client certificate private key, if encrypted. If not provided, and the key is encrypted, yt-dlp will ask interactively"`
@@ -1914,7 +2000,7 @@ type FlagsPostProcessing struct {
 	// pass the argument before the specified input/output file, e.g. --ppa "Merger+ffmpeg_i1:-v
 	// quiet". You can use this option multiple times to give different arguments to different
 	// postprocessors.
-	PostProcessorArgs []string `json:"postprocessor_args,omitempty" id:"postprocessor_args" jsonschema:"title=PostProcessorArgs" jsonschema_extras:"uid=postprocessor_args" jsonschema_description:"Give these arguments to the postprocessors. Specify the postprocessor/executable name and the arguments separated by a colon \":\" to give the argument to the specified postprocessor/executable. Supported PP are: Merger, ModifyChapters, SplitChapters, ExtractAudio, VideoRemuxer, VideoConvertor, Metadata, EmbedSubtitle, EmbedThumbnail, SubtitlesConvertor, ThumbnailsConvertor, FixupStretched, FixupM4a, FixupM3u8, FixupTimestamp and FixupDuration. The supported executables are: AtomicParsley, FFmpeg and FFprobe. You can also specify \"PP+EXE:ARGS\" to give the arguments to the specified executable only when being used by the specified postprocessor. Additionally, for ffmpeg/ffprobe, \"_i\"/\"_o\" can be appended to the prefix optionally followed by a number to pass the argument before the specified input/output file, e.g. --ppa \"Merger+ffmpeg_i1:-v quiet\". You can use this option multiple times to give different arguments to different postprocessors."`
+	PostProcessorArgs []string `json:"postprocessor_args,omitempty" id:"postprocessor_args" jsonschema:"title=PostProcessorArgs" jsonschema_extras:"uid=postprocessor_args,unsafe=true" jsonschema_description:"Give these arguments to the postprocessors. Specify the postprocessor/executable name and the arguments separated by a colon \":\" to give the argument to the specified postprocessor/executable. Supported PP are: Merger, ModifyChapters, SplitChapters, ExtractAudio, VideoRemuxer, VideoConvertor, Metadata, EmbedSubtitle, EmbedThumbnail, SubtitlesConvertor, ThumbnailsConvertor, FixupStretched, FixupM4a, FixupM3u8, FixupTimestamp and FixupDuration. The supported executables are: AtomicParsley, FFmpeg and FFprobe. You can also specify \"PP+EXE:ARGS\" to give the arguments to the specified executable only when being used by the specified postprocessor. Additionally, for ffmpeg/ffprobe, \"_i\"/\"_o\" can be appended to the prefix optionally followed by a number to pass the argument before the specified input/output file, e.g. --ppa \"Merger+ffmpeg_i1:-v quiet\". You can use this option multiple times to give different arguments to different postprocessors."`
 	// Keep the intermediate video file on disk after post-processing
 	KeepVideo *bool `json:"keep_video,omitempty" id:"keepvideo" jsonschema:"title=KeepVideo" jsonschema_extras:"uid=keepvideo" jsonschema_description:"Keep the intermediate video file on disk after post-processing"`
 	// Delete the intermediate video file after post-processing (default)
@@ -1966,7 +2052,7 @@ type FlagsPostProcessing struct {
 	// (try fixing even if the file already exists)
 	Fixup *FixupOption `json:"fixup,omitempty" id:"fixup" jsonschema:"enum=never,enum=ignore,enum=warn,enum=detect_or_warn,enum=force,title=Fixup" jsonschema_extras:"uid=fixup" jsonschema_description:"Automatically correct known faults of the file. One of never (do nothing), warn (only emit a warning), detect_or_warn (the default; fix the file if we can, warn otherwise), force (try fixing even if the file already exists)"`
 	// Location of the ffmpeg binary; either the path to the binary or its containing directory
-	FFmpegLocation *string `json:"ffmpeg_location,omitempty" id:"ffmpeg_location" jsonschema:"title=FFmpegLocation" jsonschema_extras:"uid=ffmpeg_location" jsonschema_description:"Location of the ffmpeg binary; either the path to the binary or its containing directory"`
+	FFmpegLocation *string `json:"ffmpeg_location,omitempty" id:"ffmpeg_location" jsonschema:"title=FFmpegLocation" jsonschema_extras:"uid=ffmpeg_location,unsafe=true" jsonschema_description:"Location of the ffmpeg binary; either the path to the binary or its containing directory"`
 	// Execute a command, optionally prefixed with when to execute it, separated by a ":".
 	// Supported values of "WHEN" are the same as that of --use-postprocessor (default:
 	// after_move). The same syntax as the output template can be used to pass any field as
@@ -1974,10 +2060,10 @@ type FlagsPostProcessing struct {
 	// "i"/"d" (signed integer decimal), "f" (floating-point decimal) and "q" (shell-quoted). If
 	// no fields are passed, %(filepath,_filename|)q is appended to the end of the command. This
 	// option can be used multiple times
-	Exec []string `json:"exec,omitempty" id:"exec_cmd" jsonschema:"title=Exec" jsonschema_extras:"uid=exec_cmd" jsonschema_description:"Execute a command, optionally prefixed with when to execute it, separated by a \":\". Supported values of \"WHEN\" are the same as that of --use-postprocessor (default: after_move). The same syntax as the output template can be used to pass any field as arguments to the command; however, for security reasons the only allowed conversions are: \"i\"/\"d\" (signed integer decimal), \"f\" (floating-point decimal) and \"q\" (shell-quoted). If no fields are passed, %(filepath,_filename|)q is appended to the end of the command. This option can be used multiple times"`
+	Exec []string `json:"exec,omitempty" id:"exec_cmd" jsonschema:"title=Exec" jsonschema_extras:"uid=exec_cmd,unsafe=true" jsonschema_description:"Execute a command, optionally prefixed with when to execute it, separated by a \":\". Supported values of \"WHEN\" are the same as that of --use-postprocessor (default: after_move). The same syntax as the output template can be used to pass any field as arguments to the command; however, for security reasons the only allowed conversions are: \"i\"/\"d\" (signed integer decimal), \"f\" (floating-point decimal) and \"q\" (shell-quoted). If no fields are passed, %(filepath,_filename|)q is appended to the end of the command. This option can be used multiple times"`
 	// Remove any previously defined --exec
 	NoExec               *bool    `json:"no_exec,omitempty" id:"exec_cmd" jsonschema:"title=NoExec" jsonschema_extras:"uid=exec_cmd" jsonschema_description:"Remove any previously defined --exec"`
-	ExecBeforeDownload   []string `json:"exec_before_download,omitempty" id:"exec_before_dl_cmd" jsonschema:"title=ExecBeforeDownload" jsonschema_extras:"uid=exec_before_dl_cmd" jsonschema_description:""`
+	ExecBeforeDownload   []string `json:"exec_before_download,omitempty" id:"exec_before_dl_cmd" jsonschema:"title=ExecBeforeDownload" jsonschema_extras:"uid=exec_before_dl_cmd,unsafe=true" jsonschema_description:""`
 	NoExecBeforeDownload *bool    `json:"no_exec_before_download,omitempty" id:"exec_before_dl_cmd" jsonschema:"title=NoExecBeforeDownload" jsonschema_extras:"uid=exec_before_dl_cmd" jsonschema_description:""`
 	// Convert the subtitles to another format (currently supported: ass, lrc, srt, vtt). Use
 	// "--convert-subs none" to disable conversion (default)
@@ -2011,7 +2097,7 @@ type FlagsPostProcessing struct {
 	// the video file to its final location), "after_video" (after downloading and processing all
 	// formats of a video), or "playlist" (at end of playlist). This option can be used multiple
 	// times to add different postprocessors
-	UsePostProcessor []string `json:"use_postprocessor,omitempty" id:"add_postprocessors" jsonschema:"title=UsePostProcessor" jsonschema_extras:"uid=add_postprocessors" jsonschema_description:"The (case-sensitive) name of plugin postprocessors to be enabled, and (optionally) arguments to be passed to it, separated by a colon \":\". ARGS are a semicolon \";\" delimited list of NAME=VALUE. The \"when\" argument determines when the postprocessor is invoked. It can be one of \"pre_process\" (after video extraction), \"after_filter\" (after video passes filter), \"video\" (after --format; before --print/--output), \"before_dl\" (before each video download), \"post_process\" (after each video download; default), \"after_move\" (after moving the video file to its final location), \"after_video\" (after downloading and processing all formats of a video), or \"playlist\" (at end of playlist). This option can be used multiple times to add different postprocessors"`
+	UsePostProcessor []string `json:"use_postprocessor,omitempty" id:"add_postprocessors" jsonschema:"title=UsePostProcessor" jsonschema_extras:"uid=add_postprocessors,unsafe=true" jsonschema_description:"The (case-sensitive) name of plugin postprocessors to be enabled, and (optionally) arguments to be passed to it, separated by a colon \":\". ARGS are a semicolon \";\" delimited list of NAME=VALUE. The \"when\" argument determines when the postprocessor is invoked. It can be one of \"pre_process\" (after video extraction), \"after_filter\" (after video passes filter), \"video\" (after --format; before --print/--output), \"before_dl\" (before each video download), \"post_process\" (after each video download; default), \"after_move\" (after moving the video file to its final location), \"after_video\" (after downloading and processing all formats of a video), or \"playlist\" (at end of playlist). This option can be used multiple times to add different postprocessors"`
 }
 
 type FlagReplaceInMetadata struct {
@@ -2222,7 +2308,7 @@ type FlagsSponsorBlock struct {
 	// Disable both --sponsorblock-mark and --sponsorblock-remove
 	NoSponsorblock *bool `json:"no_sponsorblock,omitempty" id:"no_sponsorblock" jsonschema:"title=NoSponsorblock" jsonschema_extras:"uid=no_sponsorblock" jsonschema_description:"Disable both --sponsorblock-mark and --sponsorblock-remove"`
 	// SponsorBlock API location, defaults to https://sponsor.ajay.app
-	SponsorblockAPI *string `json:"sponsorblock_api,omitempty" id:"sponsorblock_api" jsonschema:"title=SponsorblockAPI" jsonschema_extras:"uid=sponsorblock_api" jsonschema_description:"SponsorBlock API location, defaults to https://sponsor.ajay.app"`
+	SponsorblockAPI *string `json:"sponsorblock_api,omitempty" id:"sponsorblock_api" jsonschema:"title=SponsorblockAPI" jsonschema_extras:"uid=sponsorblock_api,unsafe=true" jsonschema_description:"SponsorBlock API location, defaults to https://sponsor.ajay.app"`
 }
 
 // Validate ensures all flags have appropriate values. If there are validation-specific
