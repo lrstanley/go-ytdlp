@@ -59,6 +59,7 @@
   - [Usage](#gear-usage)
   - [Examples](#clap-examples)
     - [Simple](#simple)
+    - [Untrusted input](#untrusted-input)
     - [Fancy UI using BubbleTea](#fancy-ui-using-bubbletea)
   - [Install Function(s) &amp; Binary Management](#package-install-functions--binary-management)
     - [yt-dlp](#yt-dlp)
