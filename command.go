@@ -131,7 +131,9 @@ func (c *Command) SetEnvVar(key, value string) *Command {
 // On context cancel, [os/exec.Cmd] sends os.Interrupt first (SIGINT on
 // Unix), then os.Kill after [Command.SetCancelMaxWait]. yt-dlp handles
 // SIGINT by stopping ffmpeg children. SIGKILL of yt-dlp alone does not
-// kill ffmpeg; those children keep running. On Windows, Interrupt
+// kill ffmpeg; those children keep running. On Unix, when this is enabled,
+// SIGINT is sent to the whole process group, so it reaches yt-dlp and all of
+// its child processes directly. On Windows, Interrupt
 // (CTRL_BREAK) only works with a new process group, so managers should
 // enable this or cancel may TerminateProcess immediately and leak ffmpeg.
 //
