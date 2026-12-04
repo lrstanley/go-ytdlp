@@ -24,6 +24,9 @@ func applySyscall(cmd *exec.Cmd, separateProcessGroup bool) {
 	}
 }
 
+// killProcessGroup is a no-op on this platform.
+func killProcessGroup(_ *exec.Cmd) {}
+
 func isExecutable(path string, _ os.FileInfo) bool {
 	// Try to parse as PE (Portable Executable) format.
 	f, err := pe.Open(path)

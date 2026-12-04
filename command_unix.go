@@ -13,7 +13,8 @@ import (
 	"syscall"
 )
 
-// applySyscall applies any OS-specific syscall attributes to the command.
+// applySyscall applies any OS-specific syscall attributes, and how the command
+// is stopped when its context is cancelled.
 func applySyscall(cmd *exec.Cmd, separateProcessGroup bool) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		Setpgid: separateProcessGroup,
@@ -24,22 +25,22 @@ func applySyscall(cmd *exec.Cmd, separateProcessGroup bool) {
 	// that runs yt-dlp as a child process), so SIGKILL only stops the
 	// bootloader, and yt-dlp (and any ffmpeg it started) keeps running.
 	// Send SIGINT instead, which the bootloader forwards and yt-dlp handles
-	// by stopping ffmpeg. If it hasn't exited after cmd.WaitDelay (see
-	// [Command.SetCancelMaxWait]), os/exec still kills it.
+	// by stopping ffmpeg. os/exec kills it if it's still running after
+	// cmd.WaitDelay (see [Command.SetCancelMaxWait]).
 	cmd.Cancel = func() error {
 		sig := syscall.SIGINT
 		if cmd.WaitDelay <= 0 {
 			sig = syscall.SIGKILL
 		}
-		return signalProcess(cmd, separateProcessGroup, sig)
+		return signalProcess(cmd, sig)
 	}
 }
 
 // signalProcess sends sig to the command's process, or to its whole process
 // group (yt-dlp and all of its children) if it was started in a separate
 // process group, in which case it is the group leader.
-func signalProcess(cmd *exec.Cmd, processGroup bool, sig syscall.Signal) error {
-	if !processGroup {
+func signalProcess(cmd *exec.Cmd, sig syscall.Signal) error {
+	if !cmd.SysProcAttr.Setpgid {
 		return cmd.Process.Signal(sig)
 	}
 
@@ -48,6 +49,17 @@ func signalProcess(cmd *exec.Cmd, processGroup bool, sig syscall.Signal) error {
 		return os.ErrProcessDone
 	}
 	return err
+}
+
+// killProcessGroup kills whatever is left of the command's process group,
+// after it has been waited on. os/exec only ever kills the group leader, so a
+// child that ignored or didn't receive SIGINT (e.g. ffmpeg, with its output
+// going to a file) would otherwise keep running. Without a separate process
+// group, the process has already exited, so this does nothing.
+func killProcessGroup(cmd *exec.Cmd) {
+	if cmd.Process != nil { // nil if the command failed to start.
+		_ = signalProcess(cmd, syscall.SIGKILL)
+	}
 }
 
 func isExecutable(_ string, stat os.FileInfo) bool {

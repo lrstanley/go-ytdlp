@@ -30,7 +30,7 @@ func New() *Command {
 	cmd := &Command{
 		env:           make(map[string]string),
 		flagConfig:    &FlagConfig{},
-		cancelMaxWait: 1 * time.Second,
+		cancelMaxWait: 5 * time.Second,
 	}
 	return cmd
 }
@@ -128,14 +128,16 @@ func (c *Command) SetEnvVar(key, value string) *Command {
 // aimed at the app do not also hit yt-dlp; cancel via [context.Context]
 // instead.
 //
-// On context cancel, [os/exec.Cmd] sends os.Interrupt first (SIGINT on
-// Unix), then os.Kill after [Command.SetCancelMaxWait]. yt-dlp handles
-// SIGINT by stopping ffmpeg children. SIGKILL of yt-dlp alone does not
-// kill ffmpeg; those children keep running. On Unix, when this is enabled,
-// SIGINT is sent to the whole process group, so it reaches yt-dlp and all of
-// its child processes directly. On Windows, Interrupt
-// (CTRL_BREAK) only works with a new process group, so managers should
-// enable this or cancel may TerminateProcess immediately and leak ffmpeg.
+// On Unix, cancelling the context sends SIGINT (see
+// [Command.SetCancelMaxWait]). When this is enabled, the signal goes to the
+// whole process group, so it reaches yt-dlp and all of its child processes
+// (e.g. ffmpeg) directly, and anything still running in the group when the
+// run returns is killed with SIGKILL. When disabled, only the
+// yt-dlp process is signaled, and its children are left to yt-dlp to stop.
+//
+// On Windows, cancelling the context terminates the yt-dlp process
+// immediately (no interrupt is sent), and this only stops console Ctrl-C
+// events from reaching yt-dlp.
 //
 // Only supported on Windows and Unix-like systems.
 func (c *Command) SetSeparateProcessGroup(value bool) *Command {
@@ -146,15 +148,25 @@ func (c *Command) SetSeparateProcessGroup(value bool) *Command {
 	return c
 }
 
-// SetCancelMaxWait sets how long to wait after context cancel before
-// yt-dlp is SIGKILL'd. It is assigned to [os/exec.Cmd.WaitDelay].
-// Defaults to 1 second.
+// SetCancelMaxWait sets how long yt-dlp gets to shut down after the context
+// is cancelled, before it is killed. It is assigned to
+// [os/exec.Cmd.WaitDelay], so it also bounds how long a run waits for
+// yt-dlp's output to close after it exits. Defaults to 5 seconds.
 //
-// A positive delay sends os.Interrupt first so yt-dlp can tear down
-// ffmpeg children, then Kill. Zero WaitDelay Kill's immediately and
-// ffmpeg typically keeps running. Download managers should keep a
-// positive delay (and [Command.SetSeparateProcessGroup] on Windows; see
-// that method).
+// On Unix, a positive delay sends SIGINT first, which yt-dlp handles by
+// stopping its ffmpeg children and exiting (usually within a second), then
+// SIGKILL if it's still running once the delay expires. A cancelled run
+// returns an [ErrExitCode] error, usually with exit code 1 if yt-dlp handled
+// the interrupt, or -1 if it had to be killed; check the context's error to
+// tell a cancellation apart from other failures.
+//
+// Zero kills yt-dlp immediately with SIGKILL. Unless
+// [Command.SetSeparateProcessGroup] is enabled (in which case the whole
+// process group is killed), its children keep running, and the run may not
+// return until they exit, as they still hold yt-dlp's output open.
+//
+// On Windows, yt-dlp is always terminated immediately, and the delay only
+// bounds how long to wait for its output to be closed afterwards.
 func (c *Command) SetCancelMaxWait(value time.Duration) *Command {
 	c.mu.Lock()
 	c.cancelMaxWait = value
@@ -330,7 +342,7 @@ func (c *Command) BuildCommandRaw(ctx context.Context, args ...string) *exec.Cmd
 
 	cmd := exec.CommandContext(ctx, name, cmdArgs...)
 
-	// Interrupt first (see SetCancelMaxWait), then Kill so ffmpeg can die.
+	// See SetCancelMaxWait; on Unix, applySyscall interrupts yt-dlp first.
 	cmd.WaitDelay = c.cancelMaxWait
 
 	// Add cache directory to $PATH, which would cover ffmpeg, ffprobe, etc.
@@ -390,6 +402,12 @@ func (c *Command) runWithResult(ctx context.Context, cmd *exec.Cmd) (*Result, er
 	)
 
 	err := cmd.Run()
+
+	if ctx.Err() != nil {
+		// Make sure nothing outlives a cancelled run, e.g. ffmpeg after yt-dlp
+		// was killed.
+		killProcessGroup(cmd)
+	}
 
 	exitCode := -1
 	if cmd.ProcessState != nil {

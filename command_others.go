@@ -16,6 +16,9 @@ func applySyscall(_ *exec.Cmd, _ bool) {
 	// No-op by default.
 }
 
+// killProcessGroup is a no-op on this platform.
+func killProcessGroup(_ *exec.Cmd) {}
+
 func isExecutable(_ string, stat os.FileInfo) bool {
 	return true // no-op.
 }
