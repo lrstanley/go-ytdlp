@@ -3124,7 +3124,7 @@
 				"live_from_start": {
 					"type": "boolean",
 					"title": "LiveFromStart",
-					"description": "Download livestreams from the start. Currently experimental and only supported for YouTube, Twitch, TVer, and mellow-fan",
+					"description": "Download livestreams from the start. Currently experimental and only supported for YouTube, Twitch, TVer, mellow-fan, and WhoWatch",
 					"uid": "live_from_start"
 				},
 				"no_live_from_start": {

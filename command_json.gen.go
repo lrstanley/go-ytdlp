@@ -291,8 +291,8 @@ type FlagsGeneral struct {
 	// Fully extract the videos of a playlist (default)
 	NoFlatPlaylist *bool `json:"no_flat_playlist,omitempty" id:"extract_flat" jsonschema:"title=NoFlatPlaylist" jsonschema_extras:"uid=extract_flat" jsonschema_description:"Fully extract the videos of a playlist (default)"`
 	// Download livestreams from the start. Currently experimental and only supported for
-	// YouTube, Twitch, TVer, and mellow-fan
-	LiveFromStart *bool `json:"live_from_start,omitempty" id:"live_from_start" jsonschema:"title=LiveFromStart" jsonschema_extras:"uid=live_from_start" jsonschema_description:"Download livestreams from the start. Currently experimental and only supported for YouTube, Twitch, TVer, and mellow-fan"`
+	// YouTube, Twitch, TVer, mellow-fan, and WhoWatch
+	LiveFromStart *bool `json:"live_from_start,omitempty" id:"live_from_start" jsonschema:"title=LiveFromStart" jsonschema_extras:"uid=live_from_start" jsonschema_description:"Download livestreams from the start. Currently experimental and only supported for YouTube, Twitch, TVer, mellow-fan, and WhoWatch"`
 	// Download livestreams from the current time (default)
 	NoLiveFromStart *bool `json:"no_live_from_start,omitempty" id:"live_from_start" jsonschema:"title=NoLiveFromStart" jsonschema_extras:"uid=live_from_start" jsonschema_description:"Download livestreams from the current time (default)"`
 	// Wait for scheduled streams to become available. Pass the minimum number of seconds (or

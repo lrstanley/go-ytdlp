@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := generate
 
-export YTDLP_VERSION := 2026.11.23
+export YTDLP_VERSION := 2026.12.06
 
 license:
 	curl -sL https://liam.sh/-/gh/g/license-header.sh | bash -s
