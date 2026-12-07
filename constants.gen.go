@@ -11,7 +11,7 @@ const (
 	Channel = "stable"
 
 	// Version of yt-dlp that go-ytdlp was generated with.
-	Version = "2026.11.23"
+	Version = "2026.12.06"
 )
 
 // Extractor contains information about a specific yt-dlp extractor. Extractors are
@@ -392,6 +392,7 @@ var SupportedExtractors = []*Extractor{
 	{Name: "dzen.ru:channel"},
 	{Name: "EbaumsWorld"},
 	{Name: "Ebay"},
+	{Name: "ebay:live"},
 	{Name: "egghead:course", Description: "egghead.io course"},
 	{Name: "egghead:lesson", Description: "egghead.io lesson"},
 	{Name: "eggs:artist"},
@@ -1358,6 +1359,7 @@ var SupportedExtractors = []*Extractor{
 	{Name: "StreamCZ"},
 	{Name: "StreetVoice"},
 	{Name: "Stripchat", AgeLimit: 18},
+	{Name: "Studyflix"},
 	{Name: "stv:player"},
 	{Name: "stvr", Description: "Slovak Television and Radio (formerly RTVS)"},
 	{Name: "Subsplash"},
@@ -1665,7 +1667,7 @@ var SupportedExtractors = []*Extractor{
 	{Name: "WeverseMediaTab", Description: "[weverse]"},
 	{Name: "WeverseMoment", Description: "[weverse]"},
 	{Name: "WeVidi"},
-	{Name: "whowatch", Description: "(Currently broken)"},
+	{Name: "whowatch", Description: "ふわっち"},
 	{Name: "Whyp"},
 	{Name: "wikimedia.org"},
 	{Name: "Wimbledon"},
