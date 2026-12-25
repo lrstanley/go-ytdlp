@@ -11,7 +11,7 @@ const (
 	Channel = "stable"
 
 	// Version of yt-dlp that go-ytdlp was generated with.
-	Version = "2026.12.06"
+	Version = "2026.12.12"
 )
 
 // Extractor contains information about a specific yt-dlp extractor. Extractors are
@@ -965,7 +965,7 @@ var SupportedExtractors = []*Extractor{
 	{Name: "NRKTVEpisodes"},
 	{Name: "NRKTVSeason"},
 	{Name: "NRKTVSeries"},
-	{Name: "NRLTV", Description: "(Currently broken)"},
+	{Name: "nrlwatch", Description: "NRL.com Watch"},
 	{Name: "nts.live"},
 	{Name: "ntv.ru"},
 	{Name: "NubilesPorn", Description: "[nubiles-porn]", AgeLimit: 18},
@@ -1340,6 +1340,8 @@ var SupportedExtractors = []*Extractor{
 	{Name: "Spreaker"},
 	{Name: "SpreakerShow"},
 	{Name: "SproutVideo"},
+	{Name: "SPWN", Description: "[spwn]"},
+	{Name: "SPWNCrew", Description: "[spwn]"},
 	{Name: "sr:mediathek", Description: "Saarländischer Rundfunk"},
 	{Name: "SRGSSR"},
 	{Name: "SRGSSRPlay", Description: "srf.ch, rts.ch, rsi.ch, rtr.ch and swissinfo.ch play sites"},
@@ -1549,7 +1551,7 @@ var SupportedExtractors = []*Extractor{
 	{Name: "uplynk"},
 	{Name: "uplynk:preplay"},
 	{Name: "Urort", Description: "NRK P3 Urørt (Currently broken)"},
-	{Name: "URPlay", AgeLimit: 15},
+	{Name: "URPlay"},
 	{Name: "USANetwork", AgeLimit: 14},
 	{Name: "USAToday"},
 	{Name: "ustream"},
